@@ -255,6 +255,70 @@ fn shell_root_reuses_a_clean_views_materialized_subtree(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_spinner_keeps_window_frames_from_invalidating_the_view(cx: &mut TestAppContext) {
+    use gpui::{SpriteAnimationId, Styled as _};
+
+    let source = r#"
+import { View, svg } from "gpui-kit";
+export default class Spinner extends View {
+  render() {
+    return svg("spinner.svg").size(16).spin(800);
+  }
+}
+"#;
+    let (runtime, mut context, view) = script_view(cx, source);
+    // load the fixture into the same atlas the script SVG uses
+    context.draw(gpui::Point::default(), gpui::size(gpui::px(16.), gpui::px(16.)), |_, _| {
+        gpui::canvas(
+            |_, _, _| {},
+            |bounds, _, window, cx| {
+                let bytes = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="8" height="16"/></svg>"#;
+                window
+                    .paint_svg(bounds, "spinner.svg".into(), Some(bytes), Default::default(), gpui::red(), cx)
+                    .unwrap();
+            },
+        )
+        .size(gpui::px(16.))
+    });
+
+    context.update(|window, cx| {
+        window.replace_root(cx, |window, cx| {
+            crate::root::ShellRoot::new(view.clone().into(), window, cx)
+        });
+        window.draw(cx).clear(cx);
+    });
+    let before_frames = runtime.metrics().read();
+    assert!(before_frames.materializations() > 0);
+    assert_eq!(before_frames.script_renders(), 1);
+    for _ in 0..4 {
+        context.executor().advance_clock(std::time::Duration::from_millis(200));
+        context.run_until_parked();
+        context.update(|window, cx| {
+            assert_eq!(window.simulate_next_frame(cx), 0);
+            window.draw(cx).clear(cx);
+            assert!(
+                window.rendered_scene().monochrome_sprites.iter().any(|sprite| {
+                    sprite.animation != SpriteAnimationId::NONE
+                }),
+                "the visible SVG must remain animated in the cached scene",
+            );
+        });
+    }
+
+    let frames = runtime.metrics().read().since(&before_frames);
+    assert_eq!(frames.script_renders(), 0);
+    assert_eq!(frames.materializations(), 0);
+
+    context.update(|_, cx| cx.set_reduce_motion(true));
+    context.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let sprites = &window.rendered_scene().monochrome_sprites;
+        assert!(!sprites.is_empty(), "reduced motion should still draw the SVG");
+        assert!(sprites.iter().all(|sprite| sprite.animation == SpriteAnimationId::NONE));
+    });
+}
+
+#[gpui::test]
 fn shell_fps_monitor_never_requests_a_frame(cx: &mut TestAppContext) {
     let (_runtime, mut context, view) = script_view(cx, FPS_MONITOR);
     context.update(|window, cx| {
