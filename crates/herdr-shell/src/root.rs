@@ -843,6 +843,7 @@ impl Render for ShellRoot {
         let tokens = Theme::global(cx).tokens;
         let (colors, radius, spacing) = (tokens.colors, tokens.radius, tokens.spacing);
 
+        crate::materialize::host_spins(self.content.entity_id(), !self.fit_content);
         let root = div()
             .id("shell-root")
             // The window's base text size, from the theme rather than from
@@ -893,9 +894,8 @@ impl Render for ShellRoot {
                     .into_any_element()
             })
             // HERDR: its view's spinners, so a step doesn't rebuild the view.
-            .child({
-                crate::materialize::show_spins_of(self.content.entity_id());
-                crate::materialize::spin_layer(self.content.entity_id())
+            .when(!self.fit_content, |root| {
+                root.child(crate::materialize::spin_layer(self.content.entity_id()))
             })
             .children(self.sheet_layer(&colors, &spacing, cx))
             .children(self.dialog_layer(&colors, &radius, &spacing, cx))

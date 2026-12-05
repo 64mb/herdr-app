@@ -22,11 +22,11 @@ const WIDTH: Pixels = px(4. * 2. + 8.);
 const MIN_THUMB_SIZE: Pixels = px(48.);
 
 const THUMB_WIDTH: Pixels = px(6.);
-const THUMB_RADIUS: Pixels = Pixels::ZERO;
+const THUMB_RADIUS: Pixels = px(3.);
 const THUMB_INSET: Pixels = px(4.);
 
 const THUMB_ACTIVE_WIDTH: Pixels = px(8.);
-const THUMB_ACTIVE_RADIUS: Pixels = Pixels::ZERO;
+const THUMB_ACTIVE_RADIUS: Pixels = px(4.);
 const THUMB_ACTIVE_INSET: Pixels = px(4.);
 
 /// How long visibility is held after the last activity, when the styled layer

@@ -1787,11 +1787,10 @@ fn materialize_media_component(
             let mut image = gpui::svg().path(path);
             image.style().refine(&refinement);
             image.style().text.color = Some(inherited);
-            if let Some(ms) = behavior.spin {
-                let turn = (loop_clock_ms() % ms) / ms;
-                image = image.with_transformation(gpui::Transformation::rotate(gpui::radians((turn * std::f64::consts::TAU) as f32)));
-                // ~10 fps: a small spinner looks the same, and each step redraws its whole view.
-                wake_view_after(Duration::from_millis(100), window, cx);
+            if let Some(ms) = behavior.spin && !cx.reduce_motion() {
+                image = image.with_transformation(gpui::Transformation::rotate(spin_angle(loop_clock_ms(), ms)));
+                // inline spinners redraw their view, so cap them at about 30 fps
+                wake_view_after(Duration::from_millis(33), window, cx);
             }
             image.into_any_element()
         }
@@ -3273,6 +3272,10 @@ fn loop_clock_ms() -> f64 {
     EPOCH.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
 }
 
+fn spin_angle(now_ms: f64, period_ms: f64) -> gpui::Radians {
+    gpui::radians(((now_ms % period_ms) / period_ms * std::f64::consts::TAU) as f32)
+}
+
 thread_local! {
     static LOOP_WAKES: RefCell<std::collections::HashMap<gpui::EntityId, std::time::Instant>> =
         RefCell::new(std::collections::HashMap::new());
@@ -3281,10 +3284,7 @@ thread_local! {
 // HERDR: a spinner in a view a ShellRoot shows is drawn by that ShellRoot.
 // The view lays out an empty slot that says where it is; ShellRoot paints it
 // turned, on top of its cached content, and wakes only itself. A step then
-// redraws ShellRoot's thin layers instead of rebuilding the whole view: GPUI
-// rebuilds everything under a cached view that changed, so a spinner that
-// woke its view cost the view's whole materialize, layout and paint 10 times
-// a second.
+// redraws ShellRoot's thin layers instead of rebuilding the whole view
 // Painted above the whole view, a spinner would show through anything in the
 // view drawn over it, and keeps only the opacity it was built with: a view with
 // a popover, a select or the like, opacity that changes on hover, press or
@@ -3313,9 +3313,15 @@ thread_local! {
     static FADE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
 }
 
-/// A ShellRoot shows `view` as its content (and draws its spinners).
-pub(crate) fn show_spins_of(view: gpui::EntityId) {
-    SHOWN.with(|s| s.borrow_mut().insert(view));
+/// A ShellRoot with cached content can draw its spinners without rebuilding the view.
+pub(crate) fn host_spins(view: gpui::EntityId, hosted: bool) {
+    SHOWN.with(|s| {
+        if hosted {
+            s.borrow_mut().insert(view);
+        } else {
+            s.borrow_mut().remove(&view);
+        }
+    });
 }
 
 pub(crate) fn forget_spins(view: gpui::EntityId) {
@@ -3392,23 +3398,42 @@ pub(crate) fn spin_layer(view: gpui::EntityId) -> AnyElement {
     gpui::canvas(
         |_, _, _| {},
         move |_, _, window, cx| {
-            let spins = SPINS.with(|s| s.borrow().get(&view).cloned()).unwrap_or_default();
-            if spins.is_empty() || INLINE.with(|s| s.borrow().contains(&view)) {
+            if INLINE.with(|s| s.borrow().contains(&view)) {
+                return;
+            }
+            let spins: Vec<_> = SPINS.with(|s| {
+                s.borrow()
+                    .get(&view)
+                    .into_iter()
+                    .flatten()
+                    .filter(|spin| {
+                        let visible = spin.bounds.intersect(&spin.mask.bounds).size;
+                        spin.color.a > 0.0
+                            && visible.width > gpui::px(0.0)
+                            && visible.height > gpui::px(0.0)
+                    })
+                    .cloned()
+                    .collect()
+            });
+            if spins.is_empty() {
                 return;
             }
             let scale = window.scale_factor();
+            let animate = !checking() && !cx.reduce_motion();
+            let now = if animate { loop_clock_ms() } else { 0.0 };
             for s in spins {
-                let turn = (loop_clock_ms() % s.ms) / s.ms;
                 let center = s.bounds.center();
                 let matrix = gpui::TransformationMatrix::unit()
                     .translate(center.scale(scale))
-                    .rotate(gpui::radians((turn * std::f64::consts::TAU) as f32))
+                    .rotate(spin_angle(now, s.ms))
                     .translate(center.scale(-scale));
                 window.with_content_mask(Some(s.mask), |window| {
                     let _ = window.paint_svg(s.bounds, s.path, None, matrix, s.color, cx);
                 });
             }
-            wake_view_after(Duration::from_millis(100), window, cx);
+            if animate {
+                window.request_animation_frame();
+            }
         },
     )
     .absolute()
