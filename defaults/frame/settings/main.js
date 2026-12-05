@@ -2,7 +2,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
-import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window } from "herdr";
+import { hc, exec, run, theme, themes, fonts, updates, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window } from "herdr";
 
 const I = (name) => `frame/settings/${name}.svg`;
 
@@ -47,7 +47,6 @@ export default class Settings extends View {
     this.previews = Object.create(null);
     this.previewsOf = "";
     this.layoutTitles = Object.create(null);
-    this.showData = false;
     this.machineList = null;
     this.machineLoading = false;
     this.machineError = null;
@@ -260,12 +259,11 @@ export default class Settings extends View {
       .h(20)
       .rounded(10)
       .p(2)
-      .cursor_pointer()
       .bg(on ? t.accent : t.hover)
       .flex()
       .when(on, (el) => el.justify_end())
-      .on_click(onClick)
-      .child(div().w(16).h(16).rounded(8).bg(on ? t.accent_foreground : t.muted));
+      .when(Boolean(onClick), (el) => el.cursor_pointer().on_click(onClick))
+      .child(div().w(16).h(16).rounded(8).bg(on ? t.accent_foreground : onClick ? t.muted : t.dim));
   }
 
   // Look -----------------------------------------------------------------
@@ -1007,7 +1005,7 @@ export default class Settings extends View {
     const primary = (id, label, f) =>
       div().id(id).px(12).py(5).rounded(7).cursor_pointer().bg(t.accent).text_color(t.accent_foreground).text_size(13).font_semibold().hover((s) => s.opacity(0.9)).on_click(f).child(label);
     const app = !u.app.updates
-      ? ["A build from source: it updates with git, not here.", null]
+      ? ["Build and install a newer revision of this fork to update Herdr.", null]
       : u.app.ready
         ? [`${u.app.ready} is ready. Restart to switch now; it also switches when you quit.`, primary("st-app-update", "Restart to update", () => run("app.update"))]
         : [result, check("st-check-app")];
@@ -1022,7 +1020,7 @@ export default class Settings extends View {
             ? [`${c.ready} is ready. Your terminals keep running through it.`, primary("st-core-update", "Update herdr-core", () => run("app.update_core"))]
             : u.checks
               ? [result, check("st-check-core")]
-              : ["Not checked: a build from source looks for no updates.", null];
+              : ["Core update checks are unavailable.", null];
     return v_flex().w_full().gap(26)
       .child(this.group(t, "Herdr", [
         this.row(t, `Herdr ${u.app.version}`, app[0], h_flex().max_w_full().flex_wrap().gap(8)
@@ -1031,70 +1029,21 @@ export default class Settings extends View {
       ]))
       .child(this.group(t, "herdr-core", [
         this.row(t, `herdr-core ${c.version ?? ""}`, core[0], core[1] ?? div()),
-      ], "Herdr looks for both every hour and tells you in the corner. herdr-core runs your terminals, so they keep running through its updates."));
+      ], "herdr-core runs your terminals. Its updates are managed separately from the desktop app."));
   }
 
 
   // Privacy --------------------------------------------------------------
 
-  // A report as it goes out, one line per line of JSON.
-  report(t, id, title, about, report) {
-    const lines = JSON.stringify(report, null, 2).split("\n");
-    return v_flex()
-      .w_full()
-      .px(16)
-      .py(12)
-      .gap(4)
-      .child(div().text_size(13.5).text_color(t.foreground).child(title))
-      .when(Boolean(about), (el) => el.child(div().text_size(12).line_height("17px").text_color(t.muted).child(about)))
-      .child(
-        v_flex()
-          .id(id)
-          .mt(4)
-          .w_full()
-          .min_w(0)
-          .p(10)
-          .rounded(8)
-          .border_1()
-          .border_color(t.border)
-          .bg(t.background)
-          .children(lines.map((l) => div().font_family(DEFAULT_FONT).text_size(12).line_height("17px").text_color(t.muted).child(l || " "))),
-      );
-  }
-
   privacy(t) {
-    const s = telemetry();
-    const on = s ? s.setting : this.person.telemetry !== false;
-    const at = (secs) => new Date(secs * 1000).toLocaleString();
-    const why = s?.off_because ? `Off for now: ${s.off_because} is set where Herdr started.` : null;
-    const rows = [
+    return this.group(t, "Usage data", [
       this.row(
-          t,
-          "Share anonymous usage data",
-          why ?? "Once a day: which agents and features you use, how many spaces and tabs, your system and Herdr's version. Never what's in your terminals, never names of files, folders or projects.",
-          this.toggle(t, "st-telemetry", on, (_e, cx) =>
-            this.change((p) => {
-              if (on) p.telemetry = false;
-              else delete p.telemetry;
-            }, cx),
-          ),
+        t,
+        "Share anonymous usage data",
+        "This build keeps usage telemetry off.",
+        this.toggle(t, "st-telemetry", false),
       ),
-      this.row(
-          t,
-          "What we send",
-          s && !s.sends ? "This build never sends: it's built from source. You can still see what a release would send." : "Exactly what leaves your computer, word for word.",
-          this.button(t, "st-telemetry-show", this.showData ? "Hide" : "Show", (_e, cx) => {
-            this.showData = !this.showData;
-            cx.notify();
-          }),
-      ),
-    ];
-    if (!this.showData) return this.group(t, "Usage data", rows);
-    if (!s?.enabled) return this.group(t, "Usage data", rows, "Nothing is collected or sent while it's off.");
-    rows.push(...s.queued.map((r, i) => this.report(t, `st-tq-${i}`, `Waiting to send: ${r.day}`, "Sent as is, soon.", r)));
-    if (s.draft) rows.push(this.report(t, "st-td", "Today so far", "A draft: it changes until the day ends (UTC), then goes out once.", s.draft));
-    if (s.last_sent) rows.push(this.report(t, "st-tl", `Last sent: ${s.last_sent.report.day}`, `Sent ${at(s.last_sent.at)}.`, s.last_sent.report));
-    return this.group(t, "Usage data", rows);
+    ]);
   }
 
   // ----------------------------------------------------------------------

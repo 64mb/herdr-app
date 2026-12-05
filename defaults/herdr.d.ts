@@ -399,11 +399,9 @@ export function updates(): {
 /** Record only spotlight versions actually shown expanded, never collapsed headlines. */
 export function presentUpdateNotes(versions: string[]): null;
 
-/** Anonymous usage data (one report per day, never terminal content). `enabled`: collecting now;
- *  `setting`: settings.json's `telemetry`; `off_because`: an env var that turns it off for this run
- *  (DO_NOT_TRACK, HERDR_TELEMETRY, CI); `sends`: false for a build from source (it never sends).
- *  `draft`: today's report so far; `queued`: finished days waiting to go, exactly as they'll be
- *  sent; `last_sent`: the last one the server took (`at`: unix seconds). Null until it starts. */
+/** usage telemetry is disabled in this fork
+ *  [telemetry] keeps its existing return shape for mod compatibility
+ */
 export function telemetry(): {
   enabled: boolean;
   setting: boolean;

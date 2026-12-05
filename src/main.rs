@@ -167,11 +167,11 @@ fn main() {
         return;
     }
 
-    telemetry::clock();
+    telemetry::purge_legacy_usage(&mods::app_dir());
     // A first start sizes the app to the screen and the system's text size.
     let fresh = !settings::path().exists();
-    // The core people installed; without one, the setup screen installs it.
-    let person = settings::load_person();
+    // create default settings on first launch before reading connection choices
+    let _ = settings::load_person();
     let choices = settings::load_connection_choices().unwrap_or_default();
     wsl::init(choices.wsl);
     let core: Result<std::sync::Arc<hc::Core>, setup::Need> = match core_bin::find(choices.core.as_deref()) {
@@ -195,7 +195,6 @@ fn main() {
         update::after_update(core.clone());
     }
     update::start();
-    telemetry::start(settings::telemetry_setting(&person));
     bench::start();
     if let Err(e) = mods::write_workspace() {
         eprintln!("herdr-app: cannot write {}: {e}", mods::app_dir().display());
@@ -231,7 +230,6 @@ fn main() {
                     }
                 }
                 mods::finish_shared();
-                telemetry::quit();
                 let _ = update::apply();
                 async {}
             })

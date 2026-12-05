@@ -556,7 +556,7 @@ Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboa
 
 ## `app.check_updates`
 
-Look for a newer Herdr and herdr-core now.
+Check for a newer compatible herdr-core release.
 
 No arguments.
 
@@ -600,7 +600,7 @@ No arguments.
 
 ## `app.update`
 
-Restart into the update Herdr downloaded (your terminals keep running).
+Show how to update the 64mb desktop build from source.
 
 No arguments.
 

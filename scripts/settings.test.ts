@@ -47,11 +47,12 @@ const element: any = new Proxy({}, {
 type Rendered = {
   items: (Rendered | string)[];
   id?: string;
+  alignEnd?: boolean;
   click?: (event: unknown, cx: unknown) => void;
 };
 
 function recordElement() {
-  const node: Rendered = { items: [] };
+  const node: Rendered = { items: [], alignEnd: false };
   const proxy: any = new Proxy(node, {
     get(target, method) {
       if (method in target || method === "id" || method === "click") {
@@ -61,6 +62,7 @@ function recordElement() {
       if (method === "child") return (item: Rendered | string) => { node.items.push(item); return proxy; };
       if (method === "children") return (items: Rendered[]) => { node.items.push(...items); return proxy; };
       if (method === "when") return (yes: boolean, build: (el: Rendered) => void) => { if (yes) build(proxy); return proxy; };
+      if (method === "justify_end") return () => { node.alignEnd = true; return proxy; };
       if (method === "on_click") return (action: Rendered["click"]) => { node.click = action; return proxy; };
       return () => proxy;
     },
@@ -170,6 +172,21 @@ test("unavailable positions keep their row, explain why, and cannot be clicked",
   } finally {
     record = false;
     unavailable = {};
+  }
+});
+
+test("privacy keeps the usage switch disabled when old settings enable it", () => {
+  const view = new Settings();
+  view.person = { telemetry: true };
+  record = true;
+  try {
+    const tree = view.privacy({});
+    const toggle = control(tree, "st-telemetry");
+    expect(toggle).toBeDefined();
+    expect(toggle?.click).toBeUndefined();
+    expect(toggle?.alignEnd).toBe(false);
+  } finally {
+    record = false;
   }
 });
 

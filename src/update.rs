@@ -1,18 +1,5 @@
-//! The app's own updates. An installed app (Linux: `~/.local/share/herdr-app`,
-//! macOS: `Herdr.app`) checks `releases.herdr.dev/app/latest.json` a little
-//! after it opens and every hour, downloads a newer build for this
-//! machine, checks its sha256 and unpacks it next to itself (`<install>.new`).
-//! The frame then shows "Restart"; the swap happens on restart or the next
-//! quit, or before opening the next window after a crash. The first start
-//! after a swap runs `hc update` for the core.
-//!
-//! A build from source never updates: only `scripts/package` (the release
-//! builds) sets `HERDR_APP_RELEASE`. `scripts/install-macos` makes a
-//! Herdr.app too, so the install's shape alone can't tell.
-//!
-//! The core is checked on the same clock (`core/latest.json`): a newer core
-//! of the same generation is offered (also applied after an app update), unless
-//! a package manager owns it. Within a generation a newer core only adds.
+//! this fork only checks for compatible core releases
+//! desktop builds are updated by rebuilding from the fork
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -120,7 +107,8 @@ pub fn set_core(version: Option<String>, managed: Option<String>) {
 }
 
 fn checks_app() -> Option<PathBuf> {
-    root().filter(|_| option_env!("HERDR_APP_RELEASE").is_some() || std::env::var_os("HERDR_RELEASES_URL").is_some())
+    // the fork is distributed from source and cannot apply upstream desktop bundles
+    None
 }
 
 /// A release build checks the core; a source build only when pointed at a test release server.
@@ -179,7 +167,6 @@ pub fn start() {
                     }
                     Err(e) => {
                         tracing::warn!("update check: {e}");
-                        crate::telemetry::count("app_update_failed");
                         wait = RETRY;
                         succeeded = false;
                     }
@@ -251,11 +238,9 @@ pub fn update_core() {
             Ok(now) => {
                 c.version = Some(now.trim_start_matches("hc ").to_owned());
                 c.ready = None;
-                crate::telemetry::count("core_update_ok");
             }
             Err(e) => {
                 c.error = Some(e);
-                crate::telemetry::count("core_update_failed");
             }
         }
     });
@@ -483,7 +468,7 @@ pub fn apply_on_startup() -> bool {
 /// Windows lets a running program's folder be renamed, not deleted: the old
 /// one goes on the next start (`after_update`).
 pub fn apply() -> std::io::Result<bool> {
-    let Some(root) = root() else { return Ok(false) };
+    let Some(root) = checks_app() else { return Ok(false) };
     let staged = staged_version(&root);
     if ready().as_deref() != staged.as_deref() || !staged.as_deref().is_some_and(|version| newer(version, env!("CARGO_PKG_VERSION"))) {
         return Ok(false);
@@ -643,6 +628,12 @@ fn after_update_managed(status: Result<serde_json::Value, String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fork_skips_upstream_desktop_updates() {
+        assert!(checks_app().is_none());
+        assert!(!apply().unwrap());
+    }
 
     #[test]
     fn plain_restart_reopens_source_build_but_update_requires_installation() {
