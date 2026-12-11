@@ -20,15 +20,19 @@ prints the built-in command list even without an open window. Do not launch bare
 signal or restart the person's app or core. A window closing does not kill
 its terminals.
 
-`app.check_updates` checks for newer releases. Settings reports "Up to date"
-only after a successful check; on failure, check the connection and retry.
+`app.check_updates` checks for a newer compatible herdr-core release on demand
+when core release checks are available, even when automatic checks are off.
 Package-managed cores are checked but updated through their package manager.
+Desktop updates require rebuilding from this fork; `app.download_update` and
+`app.update` cannot install an official desktop release.
 Dismiss a core update error with its × or `overlay.close {id:"core-update-error"}`;
 it stays dismissed until the error changes or the update recovers.
 
 ## Show something when asked
 
-New spaces and tabs are shown immediately: only create them when asked.
+New spaces and tabs are shown immediately unless the person moves elsewhere
+while the launch starts (use the returned IDs rather than assuming focus): only
+create them when asked.
 To start one the person will look at later without moving them there, pass
 `--focus false`:
 
@@ -59,7 +63,10 @@ For a remote space:
 herdr-app do space.new --name "remote api" --machine vps --folder /srv/api
 ```
 
-The folder is on that machine; tabs and splits in the space stay there.
+The folder is on that machine; terminal tabs and splits in the space stay there.
+On macOS, `web.open --url https://example.com` opens a local, session-only
+browser tab, even in a remote space. Browser tabs cannot be split and their
+URLs are not exposed through `panes()`.
 New-space keys and clicks follow the focused space's machine. Script commands
 without `--machine` still use this computer; `--machine ''` explicitly chooses it.
 The agent menu checks and starts agents in the remote Unix user's

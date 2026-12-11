@@ -132,6 +132,17 @@ Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the 
 | `place` | no |
 | `name` | no |
 
+## `web.open`
+
+Open a web page in a session-only browser tab, named `title` (macOS). Browser tabs do not sync and cannot be split. Asks for the URL when none is given; the prompt returns it as `name`.
+
+| Argument | Required |
+|---|---|
+| `url` | no |
+| `title` | no |
+| `space` | no |
+| `name` | no |
+
 ## `terminal.keep`
 
 Give a running terminal without a pane (a sub-agent) a pane: a new tab, or "right"/"down".
@@ -556,7 +567,13 @@ Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboa
 
 ## `app.check_updates`
 
-Check for a newer compatible herdr-core release.
+Check for a newer compatible herdr-core release, even when automatic checks are off, if release checks are available in this build.
+
+No arguments.
+
+## `app.download_update`
+
+Unavailable in this fork. Build and install a newer revision to update the desktop app.
 
 No arguments.
 

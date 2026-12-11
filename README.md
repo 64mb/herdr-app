@@ -7,6 +7,9 @@ Herdr is a desktop app for terminals and coding agents. Keep work in spaces, see
 This is the 64mb fork of Herdr. [Build and install it from source](#build-from-source).
 The desktop app uses [herdr-core](https://github.com/herdrdev/herdr-core), which is installed and updated separately.
 
+On Windows, uninstall Herdr from **Settings → Apps → Installed apps**.
+Your settings, mods, and herdr-core are kept (to remove herdr-core too, close your terminals and delete `%LOCALAPPDATA%\Programs\herdr-core`).
+
 ## Find your work
 
 A **space** holds work on one machine, usually in one repo. Each space has **tabs**. Split a tab into **panes** to put terminals or mod panels beside each other.

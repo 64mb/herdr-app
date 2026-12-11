@@ -107,6 +107,7 @@ impl Document {
                     tabs: s
                         .tabs
                         .iter()
+                        .filter(|t| !t.is_browser())
                         .map(|t| {
                             let mut root = t.root.clone();
                             map_node(&mut root, &map);
@@ -122,7 +123,16 @@ impl Document {
     pub fn replace(&self, model: &mut Model, machine: Option<&str>) {
         let view = View::capture(model);
         let at = model.spaces.iter().position(|s| s.machine.as_deref() == machine).unwrap_or(model.spaces.len());
-        model.spaces.retain(|s| s.machine.as_deref() != machine);
+        let mut browsers = BTreeMap::new();
+        model.spaces.retain_mut(|s| {
+            if s.machine.as_deref() != machine { return true; }
+            for (index, tab) in std::mem::take(&mut s.tabs).into_iter().enumerate() {
+                if tab.is_browser() {
+                    browsers.entry(s.id.clone()).or_insert_with(Vec::new).push((index, tab));
+                }
+            }
+            false
+        });
         let map = |s: &str| qualify(s, machine);
         let spaces = self.spaces.iter().map(|s| Space {
             id: map(&s.id),
@@ -142,6 +152,13 @@ impl Document {
             rest: s.rest.clone(),
         });
         model.spaces.splice(at..at, spaces);
+        for (space, tabs) in browsers {
+            if let Some(s) = model.space_mut(&space) {
+                for (index, tab) in tabs {
+                    s.tabs.insert(index.min(s.tabs.len()), tab);
+                }
+            }
+        }
         model.order_spaces();
         view.apply(model);
     }
@@ -233,6 +250,34 @@ mod tests {
         m.add_space("s", "work", "/work", Tab::new("t", "task", "p", "t1"));
         m
     }
+    #[test]
+    fn browser_tabs_stay_on_this_screen_when_a_machine_document_changes() {
+        let machine = Some("remote");
+        let mut m = Model::default();
+        Document::capture(&model(), None).replace(&mut m, machine);
+        let document = Document::capture(&m, machine);
+        assert!(m.add_tab("remote/s", Tab::with_pane("remote/browser", "private", Node::block("remote/page", Content::Web))));
+        assert!(!m.split("remote/page", Axis::Row, "remote/p2", "remote/t2"));
+        assert_eq!(Document::capture(&m, machine), document);
+        assert_eq!(serde_json::to_string(&Document::capture(&m, machine)).unwrap(), serde_json::to_string(&document).unwrap());
+
+        let mut refreshed = document.clone();
+        refreshed.spaces[0].name = "renamed elsewhere".into();
+        refreshed.replace(&mut m, machine);
+        assert_eq!(m.space("remote/s").unwrap().name, "renamed elsewhere");
+        assert_eq!(m.active_tab().unwrap().id, "remote/browser");
+        assert_eq!(m.focused_pane().as_deref(), Some("remote/page"));
+        assert_eq!(Document::capture(&m, machine), refreshed);
+        assert_eq!(m.remove_pane("remote/p"), (true, false));
+        assert_eq!(m.active_tab().unwrap().id, "remote/browser");
+        assert!(Document::capture(&m, machine).spaces[0].tabs.is_empty());
+        assert_eq!(m.remove_tab("remote/browser"), (vec![], false));
+
+        let mut other = Model::default();
+        refreshed.replace(&mut other, machine);
+        assert_eq!(other.space("remote/s").unwrap().tabs.len(), 1);
+    }
+
     #[test]
     fn focus_zoom_and_settle_are_private() {
         let mut m = model();

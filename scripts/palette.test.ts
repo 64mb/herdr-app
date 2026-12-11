@@ -35,6 +35,7 @@ const values = {
     { name: "tab.rename", args: [{ name: "id", required: false }, { name: "name", required: true }], about: "Rename a tab." },
     { name: "layout.resize", args: [{ name: "id", required: true }, { name: "px", required: false }], about: "Resize." },
     { name: "tab.new", args: [{ name: "name", required: false }], about: "New tab." },
+    { name: "web.open", args: [{ name: "url", required: false }], about: "New browser tab." },
   ], layouts: () => ["main", "win98"], shared: () => "main",
   themes: () => shipped.map(([name, light]) => ({ name, light })), settings: () => ({ dark }),
   appHome: () => home,
@@ -109,6 +110,24 @@ test("palette input shows the command key only on macos", () => {
     view.rows = () => [];
     view.render();
     expect(icons).toEqual([icon]);
+  }
+});
+
+test("browser commands appear in the palette only on macos", () => {
+  const previous = platform;
+  try {
+    for (const os of ["linux", "windows", "macos"]) {
+      platform = os;
+      const view = new Palette();
+      view.recent = ["web.open:{}"];
+      view.mods = [{ mod: "links", command: "web.open", title: "Browser bookmark", args: { url: "https://example.com" } }];
+      for (const query of ["", "browser"]) {
+        view.query = query;
+        expect(view.rows().filter(({ e }) => e.name === "web.open")).toHaveLength(os === "macos" ? 2 : 0);
+      }
+    }
+  } finally {
+    platform = previous;
   }
 });
 
