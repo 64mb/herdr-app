@@ -7,7 +7,7 @@ use std::sync::mpsc::Sender;
 
 fn expression(name: &str, args: &Value) -> Result<String, &'static str> {
     match name {
-        "web.move" | "web.scroll" => super::pointer::expression(name,args),
+        "web.move" | "web.drag" | "web.scroll" => super::pointer::expression(name,args),
         "web.snapshot" => Ok(r#"({text: (document.body?.innerText || '').slice(0, 100000),
             elements: Array.from(document.querySelectorAll('a,button,input,textarea,select,[role],[contenteditable]'))
                 .filter(e => e.getClientRects().length).slice(0, 500).map(e => ({

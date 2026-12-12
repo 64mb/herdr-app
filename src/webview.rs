@@ -56,6 +56,7 @@ fn color(key: &str) -> Retained<NSColor> {
 
 mod automation;
 mod pointer;
+pub use pointer::mouse;
 mod screenshot;
 pub use automation::command;
 
@@ -68,6 +69,7 @@ struct BrowserControls {
     reload: Retained<NSButton>,
     address: Retained<NSTextField>,
     observing: Cell<bool>,
+    mouse_down: Cell<bool>,
     title_changed: async_channel::Sender<()>,
 }
 
@@ -216,6 +218,7 @@ impl BrowserView {
             webview,
             address,
             observing: Cell::new(false),
+            mouse_down: Cell::new(false),
             title_changed,
         };
         let view: Retained<Self> =

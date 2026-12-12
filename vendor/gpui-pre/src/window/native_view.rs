@@ -120,6 +120,11 @@ impl NativeView {
 }
 
 impl NativeView {
+    /// checks whether this view receives a pointer event at the given window position
+    pub fn receives_pointer_at(&self, window: &Window, position: Point<Pixels>) -> bool {
+        self.0.window == window.window_handle() && window.hit_test_native_view(position) == Some(self.0.id)
+    }
+
     /// Sets the color shown where the view has not caught up with its element.
     ///
     /// The platform moves the view through its own compositor, so for a frame

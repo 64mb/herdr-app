@@ -141,6 +141,29 @@ Opt a pane into or out of Safari Web Inspector (CLI).
 | `enabled` | yes |
 | `pane` | no |
 
+## `web.drag`
+
+Send a synthetic DOM drag with the primary button held (CLI).
+
+| Argument | Required |
+|---|---|
+| `x` | yes |
+| `y` | yes |
+| `to_x` | yes |
+| `to_y` | yes |
+| `pane` | no |
+
+## `web.mouse`
+
+Send a native mouse action to the web viewport: move, click, down, drag or up (CLI).
+
+| Argument | Required |
+|---|---|
+| `action` | yes |
+| `x` | yes |
+| `y` | yes |
+| `pane` | no |
+
 ## `web.move`
 
 Dispatch synthetic DOM pointer and mouse events at viewport CSS coordinates (CLI).

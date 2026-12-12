@@ -11,6 +11,7 @@ mod movable;
 mod pane_drag;
 mod pane_size;
 mod titlebar;
+mod tool;
 
 use crate::layout::{Axis, Background as Paint, Content, Divider, Fit, HeaderContent, Kind, Line, Node, PaneFrame, Size as Span};
 use crate::model::{self, Tab, Model};
@@ -2202,13 +2203,16 @@ impl AppWindow {
                         let title = title.as_deref().unwrap_or("Browser");
                         if ctx.name.is_empty() { space["tabs"][ci]["name"] = json!(title); }
                         panes.push(json!({ "pane": p.id, "terminal": null, "web": true, "tab": ctx.id, "title": title, "name": p.title,
-                            "program": { "name": title, "icon": "icons/globe.svg", "tint": true },
+                            "program": tool::program("browser", title, "icons/globe.svg"),
                             "focused": focused, "zoomed": zoomed, "movable": self.pane_movable(&p.id) }));
                         continue;
                     }
                     // A mod pane: what it shows, no terminal.
-                    if let Some(Content::Mod { name, .. }) = p.content() {
-                        panes.push(json!({ "pane": p.id, "terminal": null, "mod": name, "tab": ctx.id, "title": name, "name": p.title, "focused": focused, "zoomed": zoomed, "movable": self.pane_movable(&p.id) }));
+                    if let Some(Content::Mod { name, props }) = p.content() {
+                        let tool = tool::identify(name, props);
+                        panes.push(json!({ "pane": p.id, "terminal": null, "mod": name, "tab": ctx.id, "title": name,
+                            "program": tool::program(name, &tool.name, tool.icon),
+                            "name": p.title, "focused": focused, "zoomed": zoomed, "movable": self.pane_movable(&p.id) }));
                         continue;
                     }
                     let Some(addr) = p.terminal() else { continue };
@@ -3540,6 +3544,9 @@ impl AppWindow {
                     return json!({"error":"cannot create browser view"});
                 };
                 self.webviews.insert(id.to_owned(), view);
+            }
+            if name == "web.mouse" {
+                return crate::webview::mouse(id, &args, window, &self.webviews[id]);
             }
             return crate::webview::command(id, name, &args, reply);
         }
@@ -5727,6 +5734,16 @@ impl AppWindow {
                 Some(l) => self.render_node(l, &HashSet::new(), None, corners::Scope::Disabled, rendered_dividers, cx),
                 None => self.render_slot(&o.slot, cx),
             };
+            let tool = self.copies.get(&o.slot)
+                .filter(|_| !o.bare && !o.frame && matches!(o.kind, OverlayKind::Dialog | OverlayKind::Window))
+                .map(|copy| tool::identify(&copy.inst.name, &copy.inst.props));
+            let border = if tool.as_ref().is_some_and(|t| t.name == "Docker") { c("ring") } else { c("border") };
+            let h = if tool.is_some() && o.size.height > 1.0 {
+                (h + tool::header_height()).min(viewport.height)
+            } else { h };
+            let content = if tool.is_some() && !o.fit && sized(o.size.height) {
+                div().flex().flex_1().min_h_0().w_full().child(content).into_any_element()
+            } else { content };
             let fit_toast = o.kind == OverlayKind::Toast && o.fit;
             let body = div()
                 .id(SharedString::from(format!("ov-{}", o.id)))
@@ -5735,7 +5752,7 @@ impl AppWindow {
                 .when(o.layout.is_none() && o.kind.modal_keys(), |d| d.key_context("Overlay"))
                 .when(sized(o.size.width), |d| d.w(w))
                 .when(sized(o.size.height), |d| if o.fit { d.max_h(h) } else { d.h(h) })
-                .when(!o.bare, |d| d.bg(c("popover")).border_1().border_color(c("border")).rounded(settings::z(8.0)).shadow_lg())
+                .when(!o.bare, |d| d.bg(c("popover")).border_1().border_color(border).rounded(settings::z(8.0)).shadow_lg())
                 .overflow_hidden()
                 .when(o.kind == OverlayKind::Toast && !fit_toast, |d| d.flex_none())
                 .when(fit_toast, |d| {
@@ -5759,6 +5776,7 @@ impl AppWindow {
                     cx.stop_propagation();
                 })))
                 .when(o.kind != OverlayKind::Window, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
+                .when_some(tool, |d, tool| d.flex_col().child(tool.header()))
                 .child(content);
             match o.kind {
                 OverlayKind::Window => windows.push(self.render_window(o, body, viewport, cx)),
@@ -8553,6 +8571,7 @@ export default class Probe extends View {
             let panes = crate::mods::shared("probe.panes").expect("mod received panes");
             let browser = panes.as_array().unwrap().iter().find(|p| p["pane"] == pane).unwrap();
             assert_eq!(browser["web"], true);
+            assert_eq!(browser["title"], "Browser");
             assert!(!panes.to_string().contains("token=private"));
 
             cx.simulate_resize(gpui::size(gpui::px(713.), gpui::px(497.)));

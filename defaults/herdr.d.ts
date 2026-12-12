@@ -223,12 +223,13 @@ export interface PaneScroll {
 
 export interface PaneInfo {
   pane: string;
-  /** null for a mod pane (`pane.split {mod}`): then `mod` names it, and only
-   *  pane, mod, tab, title, name, focused and zoomed are set. */
+  /** null for a mod or browser pane. Its program describes the displayed tool and icon. */
   terminal: string | null;
   mod?: string;
+  /** true for a session-only browser pane */
+  web?: boolean;
   tab: string;
-  /** The terminal's title (what the program set), or the mod's name. */
+  /** terminal title, mod name or browser page title */
   title: string;
   /** The name someone gave it (`pane.rename`), or null. */
   name: string | null;

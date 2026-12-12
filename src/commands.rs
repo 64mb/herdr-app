@@ -43,6 +43,8 @@ pub const COMMANDS: &[Command] = &[
     cmd("pane.close", &[opt("pane")], "Close a pane and end its terminal."),
     cmd("terminal.open", &[opt("argv"), opt("folder"), opt("place"), opt("name")], "Start a terminal: as a new tab (place \"tab\", default), or \"right\"/\"down\" of the focused pane."),
     cmd("web.inspect", &[req("enabled"), opt("pane")], "Opt a pane into or out of Safari Web Inspector (CLI)."),
+    cmd("web.drag", &[req("x"), req("y"), req("to_x"), req("to_y"), opt("pane")], "Send a synthetic DOM drag with the primary button held (CLI)."),
+    cmd("web.mouse", &[req("action"), req("x"), req("y"), opt("pane")], "Send a native mouse action to the web viewport: move, click, down, drag or up (CLI)."),
     cmd("web.move", &[req("x"), req("y"), opt("pane")], "Dispatch synthetic DOM pointer and mouse events at viewport CSS coordinates (CLI)."),
     cmd("web.scroll", &[req("dy"), opt("dx"), opt("x"), opt("y"), opt("pane")], "Scroll by CSS pixels at a viewport point or the center (CLI)."),
     cmd("web.screenshot", &[req("path"), opt("pane")], "Save the web viewport to a new absolute PNG path (CLI)."),

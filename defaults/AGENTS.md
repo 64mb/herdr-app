@@ -804,10 +804,15 @@ The main ones:
   `web.back`, `web.forward`, `web.reload`, `web.snapshot`, `web.click --selector CSS`,
   `web.fill --selector CSS --value TEXT` or `web.eval --script EXPRESSION`.
   Tabs follow the page title unless named manually. Mods see the page title.
+  `web.mouse --action click --x 40 --y 60` sends native input to a visible pane in the active window
+  (move, click, down, drag, up; viewport CSS pixels). It does not move the system cursor.
+  `web.drag --x 10 --y 20 --to_x 80 --to_y 90` simulates a DOM drag with the primary button held.
   `web.move --x 40 --y 60` sends synthetic DOM events, `web.scroll --dy 400` scrolls,
   `web.screenshot --path /tmp/new.png` saves a viewport PNG without replacing files.
   `web.inspect --enabled true` allows Safari Web Inspector for this pane until disabled or closed.
-  Each tab has independent temporary website data.
+  Each tab has independent temporary website data. The inner header says Browser.
+- Mod panes and framed mod dialogs/windows get a tool icon and label. Keep the tab name for the specific document or task.
+  Custom `frame: "none"` windows draw their own header.
 - New spaces and tabs are shown at once, unless the person moved to another
   space, tab, or pane while the launch started (use the returned ids rather than
   assuming focus). `focus: false` on `space.new` or

@@ -9,7 +9,8 @@ import { C, unit, root, titleBar, programIcon, icon, dosPath, openMenu } from ".
 
 export function paneTitle(p) {
   if (!p) return "";
-  if (p.mod) return p.title || p.mod;
+  if (p.web) return p.name || "Browser";
+  if (p.mod) return p.name || p.program?.name || p.title || p.mod;
   const prog = p.program;
   if (!prog || prog.shell) return `DOS Prompt - ${dosPath(p.cwd, home())}`;
   const t = (p.title ?? "").trim();
@@ -41,7 +42,7 @@ export default class PaneWindow {
       fill: true,
       title: paneTitle(p),
       active,
-      icon: p?.mod ? icon(u, "programs", 16) : programIcon(u, p?.program, 16),
+      icon: p?.mod && !p.program?.icon ? icon(u, "programs", 16) : programIcon(u, p?.program, 16),
       controls: [
         ["min", () => run("tab.settle", { id: p?.tab }), "Minimize"],
         [zoomed ? "restore" : "max", () => run("pane.zoom", { pane: id }), zoomed ? "Restore" : "Maximize"],

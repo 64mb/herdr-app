@@ -64,7 +64,7 @@ libc = "0.2"
 gpui_macos = { package = "gpui-pre-macos", version = "=0.3.14", features = ["render-to-image"] }
 objc2 = "0.6"
 block2 = "0.6"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSBezierPath", "NSButton", "NSColor", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSControl", "NSDockTile", "NSResponder", "NSText", "NSTextField", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSBezierPath", "NSButton", "NSColor", "NSEvent", "NSGraphicsContext", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSControl", "NSDockTile", "NSResponder", "NSText", "NSTextField", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSBundle", "NSDictionary", "NSGeometry", "NSKeyValueObserving", "NSNotification", "NSString", "NSURL", "NSURLRequest", "NSValue"] }
 # Browser pane: a native WKWebView over the GPUI content view (src/webview.rs).
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "block2", "WKNavigation", "WKSnapshotConfiguration", "WKContentWorld", "WKFrameInfo", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
