@@ -803,6 +803,10 @@ The main ones:
   Local CLI only: pass the returned `--pane ID` to `web.status`, `web.navigate --url URL`,
   `web.back`, `web.forward`, `web.reload`, `web.snapshot`, `web.click --selector CSS`,
   `web.fill --selector CSS --value TEXT` or `web.eval --script EXPRESSION`.
+  Tabs follow the page title unless named manually. Mods see the page title.
+  `web.move --x 40 --y 60` sends synthetic DOM events, `web.scroll --dy 400` scrolls,
+  `web.screenshot --path /tmp/new.png` saves a viewport PNG without replacing files.
+  `web.inspect --enabled true` allows Safari Web Inspector for this pane until disabled or closed.
   Each tab has independent temporary website data.
 - New spaces and tabs are shown at once, unless the person moved to another
   space, tab, or pane while the launch started (use the returned ids rather than

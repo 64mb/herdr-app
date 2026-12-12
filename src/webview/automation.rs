@@ -1,4 +1,5 @@
 use super::{address_url, load, lookup};
+use objc2::MainThreadOnly;
 use objc2::runtime::AnyObject;
 use objc2_foundation::{NSError, NSString};
 use serde_json::{Value, json};
@@ -6,6 +7,7 @@ use std::sync::mpsc::Sender;
 
 fn expression(name: &str, args: &Value) -> Result<String, &'static str> {
     match name {
+        "web.move" | "web.scroll" => super::pointer::expression(name,args),
         "web.snapshot" => Ok(r#"({text: (document.body?.innerText || '').slice(0, 100000),
             elements: Array.from(document.querySelectorAll('a,button,input,textarea,select,[role],[contenteditable]'))
                 .filter(e => e.getClientRects().length).slice(0, 500).map(e => ({
@@ -36,6 +38,29 @@ pub fn command(id: &str, name: &str, args: &Value, reply: &mut Option<Sender<Val
     // [lookup] only returns live views on the main thread
     unsafe {
         match name {
+            "web.inspect" => {
+                let Some(enabled) = args["enabled"].as_bool() else {
+                    return json!({"error":"expected boolean enabled"});
+                };
+                use objc2::runtime::NSObjectProtocol;
+                if !view.respondsToSelector(objc2::sel!(setInspectable:)) {
+                    return json!({"error":"Safari Web Inspector requires macOS 13.3 or later"});
+                }
+                view.setInspectable(enabled);
+                return json!({"inspectable":view.isInspectable()});
+            }
+            "web.screenshot" => {
+                let Some(path) = args["path"]
+                    .as_str()
+                    .filter(|s| std::path::Path::new(s).is_absolute())
+                else {
+                    return json!({"error":"expected absolute PNG path"});
+                };
+                let Some(tx) = reply.take() else {
+                    return json!({"error":"requires CLI reply"});
+                };
+                super::screenshot::capture(&view, path, tx);
+            }
             "web.status" => {
                 return json!({"pane":id,
                 "url":view.URL().and_then(|u| u.absoluteString()).map(|s| s.to_string()),
@@ -66,8 +91,9 @@ pub fn command(id: &str, name: &str, args: &Value, reply: &mut Option<Sender<Val
                 let Some(tx) = reply.take() else {
                     return json!({"error":"requires CLI reply"});
                 };
-                let script =
-                    NSString::from_str(&format!("JSON.stringify({{result:({expr}\n) ?? null}})"));
+                let script = NSString::from_str(&format!(
+                    "return JSON.stringify({{result:await ({expr}\n) ?? null}})"
+                ));
                 let callback =
                     block2::RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
                         let response = if let Some(err) = error.as_ref() {
@@ -82,7 +108,14 @@ pub fn command(id: &str, name: &str, args: &Value, reply: &mut Option<Sender<Val
                         };
                         let _ = tx.send(response);
                     });
-                view.evaluateJavaScript_completionHandler(&script, Some(&callback));
+                let world = objc2_web_kit::WKContentWorld::pageWorld(view.mtm());
+                view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+                    &script,
+                    None,
+                    None,
+                    &world,
+                    Some(&callback),
+                );
             }
         }
     }

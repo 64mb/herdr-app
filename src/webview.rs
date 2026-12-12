@@ -5,8 +5,8 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSButton, NSControlTextEditingDelegate, NSTextField, NSTextFieldDelegate, NSTextMovement,
-    NSTextMovementUserInfoKey, NSView,
+    NSBezierPath, NSButton, NSColor, NSControlTextEditingDelegate, NSTextField,
+    NSTextFieldDelegate, NSTextMovement, NSTextMovementUserInfoKey, NSView,
 };
 use objc2_foundation::{
     NSDictionary, NSKeyValueObservingOptions, NSNotification, NSNumber,
@@ -20,7 +20,7 @@ use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 
 thread_local! {
-    static WEBVIEWS: RefCell<HashMap<String, Weak<WKWebView>>> = RefCell::default();
+    static WEBVIEWS: RefCell<HashMap<String, Weak<BrowserView>>> = RefCell::default();
 }
 
 /// Returns the live browser for this ID on the calling thread.
@@ -30,14 +30,36 @@ pub fn lookup(id: &str) -> Option<Retained<WKWebView>> {
         if view.is_none() {
             views.remove(id);
         }
-        view
+        view.map(|v| v.ivars().webview.clone())
     })
 }
 
+pub fn refresh_theme() {
+    let views =
+        WEBVIEWS.with_borrow(|views| views.values().filter_map(Weak::load).collect::<Vec<_>>());
+    for view in views {
+        view.apply_theme();
+    }
+}
+
+pub fn page_title(id: &str) -> Option<String> {
+    let view = lookup(id)?;
+    let title = unsafe { view.title() }?.to_string();
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!title.is_empty()).then(|| title.chars().take(160).collect())
+}
+
+fn color(key: &str) -> Retained<NSColor> {
+    let c = gpui::Rgba::from(crate::settings::color(key));
+    NSColor::colorWithSRGBRed_green_blue_alpha(c.r.into(), c.g.into(), c.b.into(), c.a.into())
+}
+
 mod automation;
+mod pointer;
+mod screenshot;
 pub use automation::command;
 
-const OBSERVED_KEYS: [&str; 3] = ["URL", "canGoBack", "canGoForward"];
+const OBSERVED_KEYS: [&str; 4] = ["title", "URL", "canGoBack", "canGoForward"];
 
 struct BrowserControls {
     webview: Retained<WKWebView>,
@@ -46,6 +68,7 @@ struct BrowserControls {
     reload: Retained<NSButton>,
     address: Retained<NSTextField>,
     observing: Cell<bool>,
+    title_changed: async_channel::Sender<()>,
 }
 
 define_class!(
@@ -68,6 +91,20 @@ define_class!(
             })
         }
 
+        #[unsafe(method(drawRect:))]
+        fn draw_toolbar(&self, _dirty: NSRect) {
+            let controls = self.ivars();
+            color("chrome").setFill();
+            NSBezierPath::fillRect(self.bounds());
+            let mut field = controls.address.frame();
+            field.origin.x -= 7.;
+            field.origin.y -= 3.;
+            field.size.width += 14.;
+            field.size.height += 6.;
+            color("input").setFill();
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(field, 6., 6.).fill();
+        }
+
         #[unsafe(method(setFrame:))]
         fn set_frame(&self, frame: NSRect) {
             let _: () = unsafe { msg_send![super(self), setFrame: frame] };
@@ -82,7 +119,11 @@ define_class!(
             _change: Option<&NSDictionary>,
             _context: *mut c_void,
         ) {
-            self.sync_navigation();
+            if _key.is_some_and(|key| key.to_string() == "title") {
+                let _ = self.ivars().title_changed.try_send(());
+            } else {
+                self.sync_navigation();
+            }
         }
     }
 
@@ -109,11 +150,40 @@ define_class!(
     unsafe impl NSTextFieldDelegate for BrowserView {}
 );
 
+fn safari_suffix() -> Option<Retained<NSString>> {
+    use objc2_foundation::NSBundle;
+    let safari = NSBundle::bundleWithPath(&NSString::from_str("/Applications/Safari.app"))?;
+    let version = safari
+        .objectForInfoDictionaryKey(&NSString::from_str("CFBundleShortVersionString"))?
+        .downcast::<NSString>()
+        .ok()?
+        .to_string();
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next()?.parse::<u32>().ok()?;
+    Some(NSString::from_str(&format!(
+        "Version/{major}.{minor} Safari/605.1.15"
+    )))
+}
+
 impl BrowserView {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let frame = NSRect::default();
+    fn apply_theme(&self) {
+        let c = self.ivars();
+        c.address.setTextColor(Some(&color("foreground")));
+        for button in [&c.back, &c.forward, &c.reload] {
+            button.setContentTintColor(Some(&color("muted")));
+        }
+        self.setNeedsDisplay(true);
+    }
+
+    fn new(mtm: MainThreadMarker, title_changed: async_channel::Sender<()>) -> Retained<Self> {
+        // a background tab needs a viewport before [GPUI] first places its native view
+        let frame = NSRect::new(NSPoint::default(), NSSize::new(1024., 804.));
         let config = unsafe {
             let config = WKWebViewConfiguration::new(mtm);
+            if let Some(suffix) = safari_suffix() {
+                config.setApplicationNameForUserAgent(Some(&suffix));
+            }
             config.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
             config
         };
@@ -130,10 +200,14 @@ impl BrowserView {
                     mtm,
                 )
             };
+            button.setBordered(false);
             button.setToolTip(Some(&NSString::from_str(tooltip)));
             button
         };
         let address = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
+        address.setBezeled(false);
+        address.setBordered(false);
+        address.setDrawsBackground(false);
         address.setPlaceholderString(Some(&NSString::from_str("Address")));
         let ivars = BrowserControls {
             back: button("←", "Back", sel!(goBack:)),
@@ -142,6 +216,7 @@ impl BrowserView {
             webview,
             address,
             observing: Cell::new(false),
+            title_changed,
         };
         let view: Retained<Self> =
             unsafe { msg_send![super(Self::alloc(mtm).set_ivars(ivars)), initWithFrame: frame] };
@@ -167,6 +242,8 @@ impl BrowserView {
             }
         }
         controls.observing.set(true);
+        view.layout_controls();
+        view.apply_theme();
         view.sync_navigation();
         view
     }
@@ -201,13 +278,15 @@ impl BrowserView {
                 control_height,
             ));
         }
-        let address_x = 3.0 * button_width;
+        let address_x = 3.0 * button_width + 8.0;
+        let text_height = 18.0_f64.min(toolbar_height);
         controls.address.setFrame(rect(
             address_x,
-            y,
-            (width - address_x - 6.0).max(0.0),
-            control_height,
+            page_height + (toolbar_height - text_height) / 2.,
+            (width - address_x - 15.0).max(0.0),
+            text_height,
         ));
+        self.setNeedsDisplay(true);
     }
 
     fn sync_navigation(&self) {
@@ -270,12 +349,18 @@ fn load(webview: &WKWebView, url: &NSURL) {
     let _ = unsafe { webview.loadRequest(&request) };
 }
 
-pub fn new(window: &mut Window, cx: &mut App, url: &str, id: &str) -> Option<NativeView> {
+pub fn new(
+    window: &mut Window,
+    cx: &mut App,
+    url: &str,
+    id: &str,
+    title_changed: async_channel::Sender<()>,
+) -> Option<NativeView> {
     if cx.is_test() {
         return None;
     }
     let mtm = MainThreadMarker::new()?;
-    let browser = BrowserView::new(mtm);
+    let browser = BrowserView::new(mtm, title_changed);
     // the browser is a live, unattached [NSView] created on the main thread
     let view = unsafe { NativeView::new(NonNull::from(&*browser).cast(), window, cx) }.ok()?;
     view.reserve_action::<herdr_shell::action::ShellAction>();
@@ -288,7 +373,7 @@ pub fn new(window: &mut Window, cx: &mut App, url: &str, id: &str) -> Option<Nat
     let webview = &browser.ivars().webview;
     WEBVIEWS.with_borrow_mut(|views| {
         views.retain(|_, view| view.load().is_some());
-        views.insert(id.to_owned(), Weak::new(webview));
+        views.insert(id.to_owned(), Weak::new(&browser));
     });
     if let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) {
         load(webview, &url);

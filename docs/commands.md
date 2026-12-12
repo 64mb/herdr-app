@@ -132,6 +132,123 @@ Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the 
 | `place` | no |
 | `name` | no |
 
+## `web.inspect`
+
+Opt a pane into or out of Safari Web Inspector (CLI).
+
+| Argument | Required |
+|---|---|
+| `enabled` | yes |
+| `pane` | no |
+
+## `web.move`
+
+Dispatch synthetic DOM pointer and mouse events at viewport CSS coordinates (CLI).
+
+| Argument | Required |
+|---|---|
+| `x` | yes |
+| `y` | yes |
+| `pane` | no |
+
+## `web.scroll`
+
+Scroll by CSS pixels at a viewport point or the center (CLI).
+
+| Argument | Required |
+|---|---|
+| `dy` | yes |
+| `dx` | no |
+| `x` | no |
+| `y` | no |
+| `pane` | no |
+
+## `web.screenshot`
+
+Save the web viewport to a new absolute PNG path (CLI).
+
+| Argument | Required |
+|---|---|
+| `path` | yes |
+| `pane` | no |
+
+## `web.status`
+
+Read URL, title, loading and history state of a browser pane.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `web.navigate`
+
+Navigate a browser pane to a web address.
+
+| Argument | Required |
+|---|---|
+| `url` | yes |
+| `pane` | no |
+
+## `web.back`
+
+Go back in browser history.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `web.forward`
+
+Go forward in browser history.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `web.reload`
+
+Reload a browser pane.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `web.snapshot`
+
+Read visible page text and interactive elements (CLI).
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `web.click`
+
+Click an element by CSS selector (CLI).
+
+| Argument | Required |
+|---|---|
+| `selector` | yes |
+| `pane` | no |
+
+## `web.fill`
+
+Fill an input or textarea by CSS selector (CLI).
+
+| Argument | Required |
+|---|---|
+| `selector` | yes |
+| `value` | yes |
+| `pane` | no |
+
+## `web.eval`
+
+Evaluate a JavaScript expression and await its result in a browser pane (CLI).
+
+| Argument | Required |
+|---|---|
+| `script` | yes |
+| `pane` | no |
+
 ## `web.open`
 
 Open a web page in a session-only browser tab, named `title` (macOS). Browser tabs do not sync and cannot be split. Asks for the URL when none is given; the prompt returns it as `name`.
@@ -567,13 +684,13 @@ Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboa
 
 ## `app.check_updates`
 
-Check for a newer compatible herdr-core release, even when automatic checks are off, if release checks are available in this build.
+Check for a newer compatible herdr-core release, even when automatic checks are off.
 
 No arguments.
 
 ## `app.download_update`
 
-Unavailable in this fork. Build and install a newer revision to update the desktop app.
+Unavailable in this fork; rebuild from source to update the desktop app.
 
 No arguments.
 

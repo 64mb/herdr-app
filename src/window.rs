@@ -1111,6 +1111,8 @@ impl AppWindow {
             }
             self.sync_terminal_padding(cx);
             mods::apply_theme(cx);
+            #[cfg(target_os = "macos")]
+            crate::webview::refresh_theme();
             self.refresh_mods(cx);
             window.refresh();
         }
@@ -2169,7 +2171,7 @@ impl AppWindow {
         self.sync_terminal_padding(cx);
         let m = &self.model;
         let home = home();
-        let spaces: Vec<Value> = m
+        let mut spaces: Vec<Value> = m
             .spaces
             .iter()
             .enumerate()
@@ -2186,15 +2188,21 @@ impl AppWindow {
         let focused_pane = if block.is_some() { None } else { m.focused_pane() };
         let mut agents = Vec::new();
         let mut panes = Vec::new();
-        for pr in &m.spaces {
+        for (pr, space) in m.spaces.iter().zip(&mut spaces) {
             for (ci, ctx) in pr.tabs.iter().enumerate() {
                 for p in ctx.root.panes() {
                     let focused = m.active.as_deref() == Some(pr.id.as_str()) && focused_pane.as_deref() == Some(p.id.as_str());
                     let zoomed = ctx.zoomed.as_deref() == Some(p.id.as_str());
                     // A web pane: a browser, no terminal; give its tab a globe icon.
                     if matches!(p.content(), Some(Content::Web)) {
-                        panes.push(json!({ "pane": p.id, "terminal": null, "web": true, "tab": ctx.id, "title": "", "name": p.title,
-                            "program": { "icon": "icons/globe.svg", "tint": true },
+                        #[cfg(target_os = "macos")]
+                        let title = crate::webview::page_title(&p.id);
+                        #[cfg(not(target_os = "macos"))]
+                        let title = None::<String>;
+                        let title = title.as_deref().unwrap_or("Browser");
+                        if ctx.name.is_empty() { space["tabs"][ci]["name"] = json!(title); }
+                        panes.push(json!({ "pane": p.id, "terminal": null, "web": true, "tab": ctx.id, "title": title, "name": p.title,
+                            "program": { "name": title, "icon": "icons/globe.svg", "tint": true },
                             "focused": focused, "zoomed": zoomed, "movable": self.pane_movable(&p.id) }));
                         continue;
                     }
@@ -3528,7 +3536,7 @@ impl AppWindow {
                 return json!({"error":"browser pane not found"});
             };
             if !self.webviews.contains_key(id) {
-                let Some(view) = crate::webview::new(window, cx, url, id) else {
+                let Some(view) = Self::create_browser(window, cx, url, id) else {
                     return json!({"error":"cannot create browser view"});
                 };
                 self.webviews.insert(id.to_owned(), view);
@@ -6461,6 +6469,18 @@ fn shadow(el: Div, s: Option<&str>) -> Div {
 
 impl AppWindow {
     #[cfg(target_os = "macos")]
+    fn create_browser(window: &mut Window, cx: &mut Context<Self>, url: &str, id: &str) -> Option<gpui::NativeView> {
+        let (tx, rx) = async_channel::bounded(1);
+        let view = crate::webview::new(window, cx, url, id, tx)?;
+        cx.spawn(async move |this, cx| {
+            while rx.recv().await.is_ok() {
+                if this.update(cx, |this, cx| { this.publish_model(cx); cx.notify(); }).is_err() { break; }
+            }
+        }).detach();
+        Some(view)
+    }
+
+    #[cfg(target_os = "macos")]
     fn sync_webviews(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.web_urls.retain(|id, _| self.model.tab_of(id).is_some());
         self.webviews.retain(|id, _| self.web_urls.contains_key(id));
@@ -6468,7 +6488,7 @@ impl AppWindow {
             && let Some(id) = self.model.focused_pane()
             && let Some(url) = self.web_urls.get(&id)
             && !self.webviews.contains_key(&id)
-            && let Some(view) = crate::webview::new(window, cx, url, &id)
+            && let Some(view) = Self::create_browser(window, cx, url, &id)
         {
             if self.focus.is_focused(window) && !self.overlays.iter().any(|overlay| overlay.kind.modal_keys()) {
                 view.focus_handle(cx).focus(window, cx);

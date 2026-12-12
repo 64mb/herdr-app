@@ -19,6 +19,9 @@ fn reply_timeout(cmd: &Value) -> Duration {
     if let Some(name) = cmd.get("do").and_then(Value::as_str) {
         let name = crate::keys::current(name);
         let action = name.split_once(':').map_or(name.as_str(), |(action, _)| action);
+        if matches!(action, "web.eval" | "web.screenshot") {
+            return Duration::from_secs(30);
+        }
         if matches!(action, "space.new" | "tab.new" | "pane.split" | "terminal.open") {
             // Two folders, each with a possible shell fallback, at up to 10s per call.
             return Duration::from_secs(45);
