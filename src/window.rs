@@ -3512,8 +3512,28 @@ impl AppWindow {
             self.ask_name(name, args, window, cx);
             return json!({ "asked": "name" });
         }
-        if name == "web.open" && !cfg!(target_os = "macos") {
+        if name.starts_with("web.") && !cfg!(target_os = "macos") {
             return json!({ "error": "browser tabs are only supported on macOS" });
+        }
+        #[cfg(target_os = "macos")]
+        if name.starts_with("web.") && name != "web.open" {
+            if reply.is_none() { return json!({"error":"browser controls require the local CLI"}); }
+            let id = match args.get("pane") {
+                None if self.focused_block.is_none() && self.shows_tab() => self.focused_pane.clone(),
+                None => None,
+                Some(value) => value.as_str().map(str::to_owned),
+            };
+            let Some(id) = id.as_deref() else { return json!({"error":"specify a browser pane"}); };
+            let Some(url) = self.web_urls.get(id).filter(|_| self.model.tab_of(id).is_some()) else {
+                return json!({"error":"browser pane not found"});
+            };
+            if !self.webviews.contains_key(id) {
+                let Some(view) = crate::webview::new(window, cx, url, id) else {
+                    return json!({"error":"cannot create browser view"});
+                };
+                self.webviews.insert(id.to_owned(), view);
+            }
+            return crate::webview::command(id, name, &args, reply);
         }
         // web.open with no URL asks for one (the prompt returns it as `name`).
         if person
@@ -6448,7 +6468,7 @@ impl AppWindow {
             && let Some(id) = self.model.focused_pane()
             && let Some(url) = self.web_urls.get(&id)
             && !self.webviews.contains_key(&id)
-            && let Some(view) = crate::webview::new(window, cx, url)
+            && let Some(view) = crate::webview::new(window, cx, url, &id)
         {
             if self.focus.is_focused(window) && !self.overlays.iter().any(|overlay| overlay.kind.modal_keys()) {
                 view.focus_handle(cx).focus(window, cx);

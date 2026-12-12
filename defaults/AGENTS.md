@@ -797,9 +797,13 @@ The main ones:
   skip settled tabs).
 - Browser (macOS only): `web.open {url?, title?, space?}` opens a web page in a
   new tab (`title`: the tab's name; a bare host gets `https://`). One page per
-  tab, no address bar or splits. Browser tabs last for this window session and
+  tab with an address bar, Back, Forward and Reload, no splits. Browser tabs last for this window session and
   do not sync to other clients. Mods can see the pane, but not its URL.
   Without `url`, a person is asked for one (Cmd+Shift+B).
+  Local CLI only: pass the returned `--pane ID` to `web.status`, `web.navigate --url URL`,
+  `web.back`, `web.forward`, `web.reload`, `web.snapshot`, `web.click --selector CSS`,
+  `web.fill --selector CSS --value TEXT` or `web.eval --script EXPRESSION`.
+  Each tab has independent temporary website data.
 - New spaces and tabs are shown at once, unless the person moved to another
   space, tab, or pane while the launch started (use the returned ids rather than
   assuming focus). `focus: false` on `space.new` or

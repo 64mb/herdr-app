@@ -105,7 +105,7 @@ pub fn client(args: &[String]) -> i32 {
         [verb] if verb == "status" => json!({ "status": true }),
         [verb] if verb == "ls" => json!({ "ls": true }),
         [verb, message] if verb == "feedback" => json!({ "do": "app.feedback", "args": { "message": message, "from": "agent" } }),
-        [verb, command, rest @ ..] if verb == "do" => match parse_args(rest) {
+        [verb, command, rest @ ..] if verb == "do" => match parse_args(command, rest) {
             Ok(a) => json!({ "do": command, "args": a }),
             Err(e) => return fail(&e),
         },
@@ -142,7 +142,7 @@ pub fn client(args: &[String]) -> i32 {
 }
 
 /// `--name api --argv '["pi"]'` (values that parse as JSON are JSON), or one JSON object.
-fn parse_args(rest: &[String]) -> Result<Value, String> {
+fn parse_args(command: &str, rest: &[String]) -> Result<Value, String> {
     match rest {
         [] => Ok(Value::Null),
         [raw] if raw.trim_start().starts_with('{') => serde_json::from_str(raw).map_err(|e| format!("args are not JSON: {e}")),
@@ -152,7 +152,11 @@ fn parse_args(rest: &[String]) -> Result<Value, String> {
             while let Some(flag) = it.next() {
                 let key = flag.strip_prefix("--").ok_or_else(|| format!("expected --<arg>, got {flag:?}"))?;
                 let value = it.next().ok_or_else(|| format!("--{key} needs a value"))?;
-                let v = serde_json::from_str::<Value>(value).ok().filter(|v| !v.is_string()).unwrap_or_else(|| Value::String(value.clone()));
+                let v = if command.starts_with("web.") && matches!(key, "script" | "selector" | "value") {
+                    Value::String(value.clone())
+                } else {
+                    serde_json::from_str::<Value>(value).ok().filter(|v| !v.is_string()).unwrap_or_else(|| Value::String(value.clone()))
+                };
                 out.insert(key.to_owned(), v);
             }
             Ok(Value::Object(out))
@@ -203,7 +207,9 @@ mod tests {
     #[test]
     fn flag_values_that_parse_as_json_are_json() {
         let args: Vec<String> = ["--name", "eng-123", "--focus", "false", "--argv", r#"["claude"]"#].map(String::from).into();
-        assert_eq!(parse_args(&args).unwrap(), json!({ "name": "eng-123", "focus": false, "argv": ["claude"] }));
+        assert_eq!(parse_args("web.fill", &["--value".into(), "1234".into()]).unwrap(), json!({"value":"1234"}));
+        assert_eq!(parse_args("web.eval", &["--script".into(), "true".into()]).unwrap(), json!({"script":"true"}));
+        assert_eq!(parse_args("space.new", &args).unwrap(), json!({ "name": "eng-123", "focus": false, "argv": ["claude"] }));
     }
 
     #[test]
