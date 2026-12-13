@@ -34,8 +34,8 @@ pub(super) fn identify(name: &str, props: &Value) -> Tool {
         _ => name,
     };
     match id {
-        "tracker" => tool!("Tracker", "mods/workspace-chrome/circle-check.svg"),
-        "sourcecraft" => tool!("SourceCraft", "mods/workspace-chrome/git-branch.svg"),
+        "tracker" => tool!("Tracker", "icons/tracker.svg"),
+        "sourcecraft" => tool!("SourceCraft", "icons/sourcecraft.svg"),
         "github" => tool!("GitHub", "icons/gh.svg"),
         "docker-output" | "docker" => tool!("Docker", "icons/docker.svg"),
         "git-diff" => tool!("Git Diff Viewer", "mods/workspace-chrome/git-compare.svg"),
@@ -105,6 +105,13 @@ mod tests {
         ] {
             let tool = identify("entity-form", &json!({"entity":{"provider":provider}}));
             assert_eq!(tool.name, label);
+            if provider != "github" {
+                assert_eq!(tool.icon, format!("icons/{provider}.svg"));
+                assert_eq!(
+                    identify("work-items", &json!({"provider":provider})).icon,
+                    tool.icon
+                );
+            }
             assert!(!tool.data.is_empty());
         }
         assert_eq!(
