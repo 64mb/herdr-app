@@ -717,6 +717,12 @@ Unavailable in this fork; rebuild from source to update the desktop app.
 
 No arguments.
 
+## `app.test_notification`
+
+Send a test system notification now (macOS asks for permission the first time).
+
+No arguments.
+
 ## `app.update_core`
 
 Update herdr-core to its latest release of this generation; terminals keep running.

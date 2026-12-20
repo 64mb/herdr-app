@@ -171,7 +171,15 @@ impl Element for Svg {
                 // on top of the color it is inserted with.
                 let alpha = match animation {
                     Some(_) => 1.,
-                    None => pose.map_or(1., |pose| pose.alpha_factor()),
+                    None => self.transformation.map_or(1., |timed| {
+                        // keep fading icons visible when reduced motion freezes the animation
+                        let from = timed.from.alpha_factor();
+                        if timed.is_animated() && cx.reduce_motion() {
+                            from.max(timed.to.alpha_factor())
+                        } else {
+                            from
+                        }
+                    }),
                 };
 
                 if let Some((data, path)) = self.data.as_ref().zip(self.data_path.as_ref()) {
@@ -346,6 +354,13 @@ pub enum Easing {
     Quadratic,
     /// Starts and ends slowly, and speeds up in the middle.
     EaseInOut,
+    // HERDR: cubic easing curves for mod SVG animations.
+    /// Starts slowly and accelerates cubically.
+    EaseInCubic,
+    /// Starts quickly and decelerates cubically.
+    EaseOutCubic,
+    /// Starts and ends slowly, with a cubic curve on each half.
+    EaseInOutCubic,
     /// Starts quickly and decelerates to a stop.
     EaseOutQuint,
     /// Two quick beats, a strong one then a weaker one, followed by a rest.
@@ -360,6 +375,10 @@ impl Easing {
             Easing::Linear => linear(delta),
             Easing::Quadratic => quadratic(delta),
             Easing::EaseInOut => ease_in_out(delta),
+            Easing::EaseInCubic => delta.powi(3),
+            Easing::EaseOutCubic => 1.0 - (1.0 - delta).powi(3),
+            Easing::EaseInOutCubic if delta < 0.5 => 4.0 * delta.powi(3),
+            Easing::EaseInOutCubic => 1.0 - (-2.0 * delta + 2.0).powi(3) / 2.0,
             Easing::EaseOutQuint => ease_out_quint()(delta),
             Easing::Heartbeat => heartbeat(delta),
         }

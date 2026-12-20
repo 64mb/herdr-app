@@ -790,9 +790,14 @@ fn materialize_node(
         return div().into_any_element();
     };
 
-    let (mut refinement, behavior, states, motions, slot_specs) = resolve_ops(arena, node);
+    let (mut refinement, mut behavior, states, motions, slot_specs) = resolve_ops(arena, node);
     let motion_identity = motion_element_id(id, behavior.key.clone(), &component);
     apply_motion(motion_identity, &motions, &mut refinement, window, cx);
+    let svg_animation = if matches!(component, Component::Svg(_)) {
+        svg_animation(&mut behavior, &mut refinement)
+    } else {
+        None
+    };
     let frame_text = apply_loops(&behavior, &mut refinement, window, cx);
     let inherited = refinement.text.color.unwrap_or(inherited);
 
@@ -898,6 +903,7 @@ fn materialize_node(
                 children,
                 slots,
                 slot_specs,
+                svg_animation,
             }),
             window,
             cx,
@@ -1045,6 +1051,7 @@ struct MaterializeParts {
     children: Children,
     slots: Slots,
     slot_specs: SlotSpecs,
+    svg_animation: Option<gpui::TimedTransformation>,
 }
 
 /// Dispatches a built-in component through small `#[inline(never)]` helpers
@@ -1748,6 +1755,7 @@ fn materialize_media_component(
     let MaterializeParts {
         refinement,
         behavior,
+        svg_animation,
         ..
     } = *parts;
     match component {
@@ -1763,11 +1771,8 @@ fn materialize_media_component(
             let mut image = gpui::svg().path(path);
             image.style().refine(&refinement);
             image.style().text.color = Some(inherited);
-            if let Some(period) = behavior.spin.filter(|_| !checking()) {
-                image = image.with_timed_transformation(
-                    gpui::TimedTransformation::rotation(period, gpui::Transformation::default())
-                        .with_max_fps(60.0),
-                );
+            if let Some(animation) = svg_animation {
+                image = image.with_timed_transformation(animation);
             }
             image.into_any_element()
         }
@@ -3081,7 +3086,7 @@ pub(in crate::materialize) fn resolve_ops(
             }
             SpecOp::Method("spin", args) => {
                 if let [Bridged::Number(ms)] = args.as_slice() {
-                    behavior.spin = Duration::try_from_secs_f64(ms.max(100.0) / 1000.0).ok();
+                    behavior.spin = checked_milliseconds(ms.max(100.0));
                 }
             }
             SpecOp::Method("frames", args) => {
@@ -3231,7 +3236,8 @@ pub(in crate::materialize) fn resolve_ops(
     (refinement, behavior, states, motions, slots)
 }
 
-// schedule the next view redraw when [frames] or [loop] is due
+// Loops that cannot run in the scene sample their values during a native
+// redraw. The view requests its next redraw when the loop needs another step.
 struct Loop {
     property: MotionProperty,
     from: f32,
@@ -3240,7 +3246,7 @@ struct Loop {
     easing: String,
 }
 
-/// one clock for every view, so loops in different mods use the same phase
+/// Shared phase for loops that sample their values during materialization.
 fn loop_clock_ms() -> f64 {
     static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     EPOCH.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
@@ -3249,6 +3255,54 @@ fn loop_clock_ms() -> f64 {
 thread_local! {
     static LOOP_WAKES: RefCell<std::collections::HashMap<gpui::EntityId, std::time::Instant>> =
         RefCell::new(std::collections::HashMap::new());
+}
+
+fn svg_animation(
+    behavior: &mut Behavior,
+    refinement: &mut StyleRefinement,
+) -> Option<gpui::TimedTransformation> {
+    use gpui::{Easing, TimedTransformation, Transformation};
+
+    if checking() {
+        return None;
+    }
+    if let Some(period) = behavior.spin {
+        let rotation = TimedTransformation::rotation(period, Transformation::default());
+        return Some(rotation.with_max_fps(60.0));
+    }
+
+    // The scene can fade the sprite. Decorations on the SVG still need the
+    // ordinary element opacity so they fade with it.
+    if refinement.background.is_some()
+        || refinement.border_color.is_some()
+        || refinement.box_shadow.is_some()
+    {
+        return None;
+    }
+    let index = behavior
+        .loops
+        .iter()
+        .position(|animation| animation.property == MotionProperty::Opacity)?;
+    let fade = &behavior.loops[index];
+    if !(0.0..=1.0).contains(&fade.from) || !(0.0..=1.0).contains(&fade.to) {
+        return None;
+    }
+
+    let easing = match fade.easing.as_str() {
+        "linear" => Easing::Linear,
+        "ease-in" => Easing::EaseInCubic,
+        "ease-out" => Easing::EaseOutCubic,
+        _ => Easing::EaseInOutCubic,
+    };
+    let animation = TimedTransformation::new(checked_milliseconds(fade.period)?)
+        .from(Transformation::alpha(fade.from))
+        .to(Transformation::alpha(fade.to))
+        .with_alpha_easing(easing)
+        .alternate()
+        .with_max_fps(30.0);
+    refinement.opacity = None;
+    behavior.loops.remove(index);
+    Some(animation)
 }
 
 /// Draws the view being rendered again after `delay`, once, however many of
