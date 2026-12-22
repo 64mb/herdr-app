@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Run the macOS WebKit smoke test with scripts/test-browser PATH_TO_HERDR_APP."""
+
+import argparse
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+PAGE = b"""<!doctype html>
+<button hidden id="hidden" class="one">Hidden</button>
+<button id="visible" class="one many" onclick="document.title='first'">First</button>
+<button class="many" onclick="document.title='second'">Second</button>
+<button disabled id="off">Disabled</button>
+<input type="number" id="num"><input type="checkbox" id="box">
+<a href="/child" target="_blank" id="link">Open</a>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/final")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(PAGE)
+
+    def log_message(self, *args):
+        pass
+
+
+def wait_for(read, ready):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        result = read()
+        if ready(result):
+            return result
+        time.sleep(0.1)
+    raise TimeoutError(f"last response: {result}")
+
+
+def test(binary, home, env, base):
+    def do(command, error=None, **args):
+        def request():
+            proc = subprocess.run([binary, "do", command, json.dumps(args)], env=env,
+                                  cwd=home, stdout=subprocess.PIPE, timeout=35)
+            return json.loads(proc.stdout)
+
+        # the app socket may open before the local layout becomes available
+        reply = wait_for(request, lambda r: "layout is unavailable" not in r.get("error", "")) if command == "space.new" else request()
+        if error:
+            assert error in reply.get("error", ""), (command, reply)
+        else:
+            assert "error" not in reply, (command, reply)
+        return reply
+
+    def loaded(pane, url, request, failed=False):
+        def ready(nav):
+            return (nav["id"] == request.get("navigationId", nav["id"])
+                    and nav["state"] in ("finished", "failed"))
+
+        nav = wait_for(lambda: do("web.status", pane=pane)["navigation"], ready)
+        assert nav["state"] == ("failed" if failed else "finished"), nav
+        assert nav["url"] == url and bool(nav.get("error")) == failed, nav
+
+    def evaluate(script):
+        return do("web.eval", pane=pane, script=script)["result"]
+
+    wait_for((home / "herdr-app.sock").is_socket, bool)
+    space = do("space.new", name="Browser", folder=str(home), argv=["/bin/sleep", "90"])
+    do("terminal.paste", "no longer active", terminal="wrong", text="test")
+    do("terminal.paste", "together", terminal=space["terminal"])
+    opened = do("web.open", url=base + "/")
+    pane = opened["pane"]
+    loaded(pane, base + "/", opened)
+    snapshot = do("web.snapshot", pane=pane)["result"]
+    controls = {item["id"]: item for item in snapshot["elements"]}
+    assert "hidden" not in controls and controls["off"]["disabled"], snapshot
+    do("web.click", pane=pane, selector=".one")
+    assert evaluate("document.title") == "first"
+    do("web.click", "ambiguous", pane=pane, selector=".many")
+    do("web.click", pane=pane, selector=".many", index=1)
+    assert evaluate("document.title") == "second"
+    do("web.click", "disabled", pane=pane, selector="#off")
+    do("web.click", "invalid CSS", pane=pane, selector="[")
+    do("web.fill", "rejected", pane=pane, selector="#num", value="abc")
+    for value in (True, False):
+        do("web.check", pane=pane, selector="#box", value=value)
+        assert evaluate("document.querySelector('#box').checked") is value
+
+    evaluate("localStorage.setItem('test', 'parent')")
+    do("web.click", pane=pane, selector="#link")
+    child = wait_for(lambda: do("web.status"), lambda s: s["pane"] != pane)["pane"]
+    loaded(child, base + "/child", {})
+    assert do("web.eval", pane=child, script="localStorage.getItem('test')")["result"] is None
+    do("tab.close")
+    reopened = do("web.reopen")
+    assert reopened["pane"] not in (pane, child)
+    pane = reopened["pane"]
+    loaded(pane, base + "/child", reopened)
+    loaded(pane, base + "/final", do("web.navigate", pane=pane, url=base + "/redirect"))
+    loaded(pane, base + "/child", do("web.back", pane=pane))
+    loaded(pane, base + "/final", do("web.forward", pane=pane))
+    evaluate("history.pushState({}, '', '/spa')")
+    wait_for(lambda: do("web.status", pane=pane), lambda s: s["url"] == base + "/spa")
+    loaded(pane, base + "/final", do("web.back", pane=pane))
+    loaded(pane, base + "/spa", do("web.forward", pane=pane))
+    loaded(pane, base + "/spa#top", do("web.navigate", pane=pane, url=base + "/spa#top"))
+    do("web.viewport", pane=pane, width=390)
+    wait_for(lambda: evaluate("innerWidth"), lambda width: width == 390)
+    do("web.viewport", pane=pane, width=0)
+    do("web.zoom", pane=pane, percent=125)
+    assert do("web.status", pane=pane)["zoom"] == 125
+    do("web.find", pane=pane, text="First")
+    do("web.find", pane=pane, text="")
+    bad = "http://127.0.0.1:1/unreachable"
+    loaded(pane, bad, do("web.navigate", pane=pane, url=bad), failed=True)
+    loaded(pane, bad, do("web.reload", pane=pane), failed=True)
+    new = do("web.open")
+    loaded(new["pane"], "about:blank", new)
+    assert do("web.status", pane=new["pane"])["title"] == "New tab"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    binary = parser.parse_args().binary.resolve(strict=True)
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="hb") as tmp, \
+            ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        home = Path(tmp)
+        env = dict(os.environ, HOME=tmp, HERDR_APP_HOME=tmp, HC_SESSION=home.name,
+                   HERDR_APP_NO_UPDATE="1", HERDR_APP_NO_SOUND="1")
+        env["XDG_STATE_HOME"] = str(home / "state")
+        for key in ("HC_SOCKET", "HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"):
+            env.pop(key, None)
+        (home / "shared.json").write_text(json.dumps({"frame.welcomed": "finished"}))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        app = subprocess.Popen([binary], cwd=home, env=env)
+        try:
+            test(binary, home, env, f"http://127.0.0.1:{server.server_port}")
+        finally:
+            app.terminate()
+            try:
+                app.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                app.kill()
+                app.wait()
+            server.shutdown()
+            subprocess.run(["hc", "server", "stop"], cwd=home, env=env, timeout=10, check=True)
+    print("Browser smoke test passed")
+
+
+if __name__ == "__main__":
+    main()

@@ -641,6 +641,8 @@ pub struct AppWindow {
     webviews: HashMap<String, gpui::NativeView>,
     /// URLs stay in this window and never enter a layout or mod snapshot.
     web_urls: HashMap<String, String>,
+    #[cfg(target_os = "macos")]
+    closed_web: Vec<(String, String, String)>,
 }
 
 impl AppWindow {
@@ -662,6 +664,8 @@ impl AppWindow {
             #[cfg(target_os = "macos")]
             webviews: HashMap::new(),
             web_urls: HashMap::new(),
+            #[cfg(target_os = "macos")]
+            closed_web: Vec::new(),
             restarting_mods: false,
             load_recovery: None,
             failed_loads: HashSet::new(),
@@ -3451,6 +3455,10 @@ impl AppWindow {
     }
 
     fn run_key(&mut self, name: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if !self.overlays.iter().any(|o| o.kind.modal_keys()) && let Some(id) = self.model.focused_pane()
+            && self.webviews.get(&id).is_some_and(|view| view.focus_handle(cx).is_focused(window))
+            && crate::webview::key_action(&id, name) { return; }
         // Close the dialog holding the keyboard, not the terminal behind it.
         let implicit_close = match crate::keys::current(name).as_str() {
             "tab.close" => Self::arg(&args, "id").is_none(),
@@ -3565,7 +3573,7 @@ impl AppWindow {
             return json!({ "error": "browser tabs are only supported on macOS" });
         }
         #[cfg(target_os = "macos")]
-        if name.starts_with("web.") && name != "web.open" {
+        if name.starts_with("web.") && !matches!(name, "web.open" | "web.reopen") {
             if reply.is_none() { return json!({"error":"browser controls require the local CLI"}); }
             let id = match args.get("pane") {
                 None if self.focused_block.is_none() && self.shows_tab() => self.focused_pane.clone(),
@@ -3577,7 +3585,7 @@ impl AppWindow {
                 return json!({"error":"browser pane not found"});
             };
             if !self.webviews.contains_key(id) {
-                let Some(view) = Self::create_browser(window, cx, url, id) else {
+                let Some(view) = self.create_browser(window, cx, url, id) else {
                     return json!({"error":"cannot create browser view"});
                 };
                 self.webviews.insert(id.to_owned(), view);
@@ -3586,15 +3594,6 @@ impl AppWindow {
                 return crate::webview::mouse(id, &args, window, &self.webviews[id]);
             }
             return crate::webview::command(id, name, &args, reply);
-        }
-        // web.open with no URL asks for one (the prompt returns it as `name`).
-        if person
-            && name == "web.open"
-            && args.get("url").is_none_or(Value::is_null)
-            && args.get("name").is_none_or(Value::is_null)
-        {
-            self.ask_url(args, window, cx);
-            return json!({ "asked": "url" });
         }
         if let Some(arg) = crate::commands::missing(command, &args) {
             return json!({ "error": format!("{name} needs {arg}") });
@@ -3729,17 +3728,6 @@ impl AppWindow {
         self.open_overlay("rename".into(), spec, window, cx);
     }
 
-    /// Asks the person for a URL, then opens a browser tab to it (the prompt
-    /// returns the typed value as `name`, which web.open reads as the URL).
-    fn ask_url(&mut self, mut args: Value, window: &mut Window, cx: &mut Context<Self>) {
-        if !args.is_object() {
-            args = json!({});
-        }
-        let spec = json!({ "mod": "prompt", "kind": "dialog", "width": 460,
-            "props": { "title": "Open URL", "value": "https://", "hint": "a web address", "command": { "name": "web.open", "args": args } } });
-        self.open_overlay(mods::new_overlay_id(), spec, window, cx);
-    }
-
     fn dispatch(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let active_ctx = self.model.active_tab().map(|c| c.id.clone());
         match name {
@@ -3794,14 +3782,26 @@ impl AppWindow {
                 let r = self.new_mod_tab(Self::owned(a, "space"), name, m, a.get("props").cloned().unwrap_or(Value::Null), focus);
                 self.answer(r);
             }
+            #[cfg(target_os = "macos")]
+            "web.reopen" => {
+                let Some(space) = self.model.active.clone() else { return self.fail("no active workspace") };
+                let Some(index) = self.closed_web.iter().rposition(|entry| entry.0 == space) else {
+                    return self.fail("no closed browser tab in this workspace")
+                };
+                let (_, name, url) = self.closed_web.remove(index);
+                let r = self.new_web_tab(Some(space), &name, &url);
+                self.answer(r);
+            }
             "web.open" => {
                 let raw = Self::arg(a, "url")
                     .or_else(|| Self::arg(a, "name"))
                     .map(str::trim)
                     .filter(|u| !u.is_empty())
-                    .unwrap_or("https://herdr.dev");
-                // A bare host typed into the prompt gets a scheme so WKWebView loads it.
-                let url = if raw.contains("://") { raw.to_owned() } else { format!("https://{raw}") };
+                    .unwrap_or_default();
+                #[cfg(target_os = "macos")]
+                let Some(url) = (if raw.is_empty() { Some(String::new()) } else { crate::webview::normalize(raw) }) else { return self.fail("invalid web address") };
+                #[cfg(not(target_os = "macos"))]
+                let url = raw.to_owned();
                 let r = self.new_web_tab(Self::owned(a, "space"), Self::arg(a, "title").unwrap_or_default(), &url);
                 self.answer(r);
             }
@@ -3813,6 +3813,18 @@ impl AppWindow {
                     let mut args = json!({ "id": p.id });
                     args["confirmed"] = a.get("confirmed").cloned().unwrap_or(Value::Null);
                     return self.dispatch("space.close", &args, person, window, cx);
+                }
+                #[cfg(target_os = "macos")]
+                if let Some(tab) = p.tab(&id).filter(|tab| tab.is_browser())
+                    && let Some(pane) = tab.focused_pane()
+                    && let Some(initial) = self.web_urls.get(&pane)
+                {
+                    let mut url = crate::webview::location(&pane).unwrap_or_else(|| initial.clone());
+                    if url == "about:blank" && initial.is_empty() { url.clear(); }
+                    if url.is_empty() || crate::webview::normalize(&url).is_some() {
+                        self.closed_web.push((p.id.clone(), tab.name.clone(), url));
+                        if self.closed_web.len() > 20 { self.closed_web.remove(0); }
+                    }
                 }
                 let (addrs, _) = self.model.remove_tab(&id);
                 self.close_terminals(addrs, cx);
@@ -4051,6 +4063,19 @@ impl AppWindow {
             "terminal.search" => {
                 let Some(t) = self.focused_terminal(window, cx) else { return self.fail("no focused terminal to search") };
                 t.view.update(cx, |view, cx| view.open_search(window, cx));
+                return;
+            }
+            "terminal.paste" if a.get("text").is_some() || a.get("terminal").is_some() => {
+                let (Some(address), Some(text)) = (Self::arg(a, "terminal"), Self::arg(a, "text")) else {
+                    return self.fail("expected terminal and text together");
+                };
+                let active = self.model.focused_pane().and_then(|p| self.pane_term(&p));
+                let Some(t) = self.focused_terminal(window, cx).filter(|t| {
+                    t.address == address && self.shows_tab() && active.is_some_and(|a| a.address == address)
+                }) else {
+                    return self.fail("paste target is no longer active");
+                };
+                t.view.read(cx).paste_text(text);
                 return;
             }
             "terminal.copy" | "terminal.paste" | "terminal.paste_image" => {
@@ -6571,12 +6596,41 @@ fn shadow(el: Div, s: Option<&str>) -> Div {
 
 impl AppWindow {
     #[cfg(target_os = "macos")]
-    fn create_browser(window: &mut Window, cx: &mut Context<Self>, url: &str, id: &str) -> Option<gpui::NativeView> {
+    fn create_browser(&self, window: &mut Window, cx: &mut Context<Self>, url: &str, id: &str) -> Option<gpui::NativeView> {
         let (tx, rx) = async_channel::bounded(1);
-        let view = crate::webview::new(window, cx, url, id, tx)?;
+        let (popup_tx, popup_rx) = async_channel::bounded(8);
+        let (select_tx, select_rx) = async_channel::bounded(1);
+        let folder = self.model.space_of(id).filter(|space| space.machine.is_none() && !space.folder.is_empty())
+            .map(|space| std::path::PathBuf::from(&space.folder));
+        let view = crate::webview::new(window, cx, url, id, tx, popup_tx, select_tx, folder)?;
+        let owner = id.to_owned();
+        cx.spawn_in(window, async move |this, cx| {
+            while let Ok(selection) = select_rx.recv().await {
+                if this.update_in(cx, |this, window, cx| {
+                    if this.model.focused_pane().as_deref() != Some(&owner) || !this.shows_tab() { return; }
+                    if this.view_mod("browser-selection").is_some() {
+                        this.open_overlay(mods::new_overlay_id(), json!({"kind":"dialog","mod":"browser-selection",
+                            "width":430,"height":264,"props":{"selection":selection}}), window, cx);
+                    } else if crate::webview::confirm_copy(&selection) {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(selection));
+                    }
+                }).is_err() { break; }
+            }
+        }).detach();
+        let source = id.to_owned();
+        cx.spawn_in(window, async move |this, cx| {
+            while let Ok(url) = popup_rx.recv().await {
+                if this.update_in(cx, |this, window, cx| {
+                    if this.model.focused_pane().as_deref() == Some(&source) && this.shows_tab() {
+                        this.run("web.open", json!({"url":url}), window, cx);
+                    }
+                }).is_err() { break; }
+            }
+        }).detach();
+        let id = id.to_owned();
         cx.spawn(async move |this, cx| {
             while rx.recv().await.is_ok() {
-                if this.update(cx, |this, cx| { this.publish_model(cx); cx.notify(); }).is_err() { break; }
+                if this.update(cx, |this, cx| { crate::webview::refresh(&id); this.publish_model(cx); cx.notify(); }).is_err() { break; }
             }
         }).detach();
         Some(view)
@@ -6584,13 +6638,14 @@ impl AppWindow {
 
     #[cfg(target_os = "macos")]
     fn sync_webviews(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.closed_web.retain(|(space, _, _)| self.model.space(space).is_some());
         self.web_urls.retain(|id, _| self.model.tab_of(id).is_some());
         self.webviews.retain(|id, _| self.web_urls.contains_key(id));
         if self.shows_tab()
             && let Some(id) = self.model.focused_pane()
             && let Some(url) = self.web_urls.get(&id)
             && !self.webviews.contains_key(&id)
-            && let Some(view) = Self::create_browser(window, cx, url, &id)
+            && let Some(view) = self.create_browser(window, cx, url, &id)
         {
             if self.focus.is_focused(window) && !self.overlays.iter().any(|overlay| overlay.kind.modal_keys()) {
                 view.focus_handle(cx).focus(window, cx);
@@ -6619,7 +6674,7 @@ impl Render for AppWindow {
         crate::terminal::next_frame();
         window.set_rem_size(px(settings::ui_font_size()));
         #[cfg(target_os = "macos")]
-        if !self.web_urls.is_empty() {
+        if !self.web_urls.is_empty() || !self.closed_web.is_empty() {
             self.sync_webviews(window, cx);
         }
         // A terminal the person clicked into becomes the focused pane.
@@ -8773,6 +8828,11 @@ export default class Probe extends View {
                 let closed = this.run_as("tab.close", json!({"id":tab}), true, window, cx);
                 assert!(closed.get("error").is_none(), "{closed}");
                 assert_eq!(this.model.active_space().unwrap().tabs.len(), 1);
+                let reopened = this.run_as("web.reopen", json!({}), true, window, cx);
+                let new_pane = reopened["pane"].as_str().expect("reopened browser pane");
+                assert_ne!(new_pane, pane);
+                assert_eq!(this.web_urls[new_pane], url);
+                assert!(!reopened.to_string().contains("token=private"));
             });
         }
     }

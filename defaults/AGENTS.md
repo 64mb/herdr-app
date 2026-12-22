@@ -797,10 +797,16 @@ The main ones:
   new tab (`title`: the tab's name; a bare host gets `https://`). One page per
   tab with an address bar, Back, Forward and Reload, no splits. Browser tabs last for this window session and
   do not sync to other clients. Mods can see the pane, but not its URL.
-  Without `url`, a person is asked for one (Cmd+Shift+B).
+  Without `url`, the project start page opens.
   Local CLI only: pass the returned `--pane ID` to `web.status`, `web.navigate --url URL`,
-  `web.back`, `web.forward`, `web.reload`, `web.snapshot`, `web.click --selector CSS`,
+  `web.back`, `web.forward`, `web.reload`, `web.pick`, `web.snapshot`, `web.click --selector CSS`,
   `web.fill --selector CSS --value TEXT` or `web.eval --script EXPRESSION`.
+  `web.pick` toggles the native element picker. `web.navigate`, `web.back`, `web.forward`
+  and `web.reload` return a `navigationId`. Check `web.status` for the navigation state.
+  `web.check --selector CSS --value true` sets a checkbox or radio. `web.click`, `web.fill`
+  and `web.check` accept a zero-based `--index`. `web.find --text TEXT` searches the page.
+  `web.zoom --percent 100` sets zoom. `web.viewport --width 390` selects a viewport preset.
+  Widths 768 and 0 are also available. `web.reopen` opens the last closed URL with fresh storage.
   Tabs follow the page title unless named manually. Mods see the page title.
   `web.mouse --action click --x 40 --y 60` sends native input to a visible pane in the active window
   (move, click, down, drag, up; viewport CSS pixels). It does not move the system cursor.
@@ -854,7 +860,9 @@ The main ones:
   `terminal.show {terminal?, pane?}`, `terminal.search` (screen and scrollback;
   find bar state stays with that terminal), `terminal.select_all {terminal?}` (selects the whole
   screen and scrollback for copying; only the alternate screen in vim and similar apps;
-  Cmd+A on macOS, no default on Linux/Windows), `terminal.copy`, `terminal.paste` (copied
+  Cmd+A on macOS, no default on Linux/Windows), `terminal.copy`,
+  `terminal.paste {terminal, text}` (paste text only while that terminal is the active pane,
+  leaving the clipboard alone), `terminal.paste` without arguments (copied
   files, such as Finder's or a clipboard manager's image, as if dropped; an image
   alone as `terminal.paste_image` pastes it), `terminal.paste_image` (Ctrl+V: an
   image, into a terminal on another machine: copied there, its path pasted; on

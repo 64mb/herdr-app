@@ -244,6 +244,17 @@ Read visible page text and interactive elements (CLI).
 |---|---|
 | `pane` | no |
 
+## `web.check`
+
+Set a checkbox or radio to a boolean state (CLI).
+
+| Argument | Required |
+|---|---|
+| `selector` | yes |
+| `value` | yes |
+| `index` | no |
+| `pane` | no |
+
 ## `web.click`
 
 Click an element by CSS selector (CLI).
@@ -251,6 +262,7 @@ Click an element by CSS selector (CLI).
 | Argument | Required |
 |---|---|
 | `selector` | yes |
+| `index` | no |
 | `pane` | no |
 
 ## `web.fill`
@@ -261,6 +273,7 @@ Fill an input or textarea by CSS selector (CLI).
 |---|---|
 | `selector` | yes |
 | `value` | yes |
+| `index` | no |
 | `pane` | no |
 
 ## `web.eval`
@@ -272,9 +285,51 @@ Evaluate a JavaScript expression and await its result in a browser pane (CLI).
 | `script` | yes |
 | `pane` | no |
 
+## `web.reopen`
+
+Reopen the last closed browser URL in this workspace with fresh storage (macOS).
+
+No arguments.
+
+## `web.zoom`
+
+Set browser page zoom from 50 to 200 percent.
+
+| Argument | Required |
+|---|---|
+| `percent` | yes |
+| `pane` | no |
+
+## `web.viewport`
+
+Set viewport width to 390 or 768 CSS pixels, or 0 for automatic.
+
+| Argument | Required |
+|---|---|
+| `width` | yes |
+| `pane` | no |
+
+## `web.pick`
+
+Toggle the element picker in the visible browser pane (CLI).
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `web.find`
+
+Find text in the page, or clear with an empty string.
+
+| Argument | Required |
+|---|---|
+| `text` | yes |
+| `backwards` | no |
+| `pane` | no |
+
 ## `web.open`
 
-Open a web page in a session-only browser tab, named `title` (macOS). Browser tabs do not sync and cannot be split. Asks for the URL when none is given; the prompt returns it as `name`.
+Open a web page in a session-only browser tab, named `title` (macOS). Browser tabs do not sync and cannot be split. With no URL shows the project start page.
 
 | Argument | Required |
 |---|---|
@@ -519,9 +574,12 @@ Send one key in keys.json syntax, such as ctrl-b, to a terminal (default: the fo
 
 ## `terminal.paste`
 
-Paste into the focused terminal (copied files as if dropped; an image alone as terminal.paste_image pastes it).
+Paste the clipboard into the focused terminal. Supply terminal and text together to paste text only while that terminal is active.
 
-No arguments.
+| Argument | Required |
+|---|---|
+| `terminal` | no |
+| `text` | no |
 
 ## `terminal.paste_image`
 
