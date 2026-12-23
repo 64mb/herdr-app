@@ -102,6 +102,7 @@ impl LinkCache {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuLink {
+    Url(String),
     File(PathBuf),
     Underlined(String),
 }
@@ -1425,16 +1426,24 @@ impl TerminalView {
     }
 
     fn menu_link(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) -> Option<MenuLink> {
-        // a remote path can also exist locally but refer to an unrelated file
-        if self.address.contains('/') || crate::wsl::active().is_some() {
-            return None;
-        }
-        if let Some((link, _)) = self.link_at(pos, cx) {
+        let web_url = |url: &str| url.split_once("://").is_some_and(|(scheme, rest)| {
+            !rest.is_empty() && (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        });
+        let local = !self.address.contains('/') && crate::wsl::active().is_none();
+        let hit = if local {
+            self.link_at(pos, cx)
+        } else {
+            // skip filesystem lookups for remote and WSL paths
+            self.link_at_with(pos, |raw| web_url(raw).then(|| links::resolve(raw, None, true)))
+        };
+        if let Some((link, _)) = hit {
             return match link {
-                LinkTarget::External(links::Click { native: Some(links::Target::File(path)), .. }) if path.is_absolute() => Some(MenuLink::File(path)),
+                LinkTarget::External(links::Click { native: Some(links::Target::Url(url)), .. }) if web_url(&url) => Some(MenuLink::Url(url)),
+                LinkTarget::External(links::Click { native: Some(links::Target::File(path)), .. }) if local && path.is_absolute() => Some(MenuLink::File(path)),
                 _ => None,
             };
         }
+        if !local { return None; }
         // a replayed terminal can retain the underline but lose the OSC 8 destination
         let g = self.grid.borrow();
         let (col, row) = Self::link_cell(&g, pos);
@@ -3883,7 +3892,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn terminal_menu_resolves_only_local_files_under_the_pointer(cx: &mut gpui::TestAppContext) {
+    fn terminal_menu_resolves_web_urls_and_only_local_files(cx: &mut gpui::TestAppContext) {
         use gpui::*;
 
         let cwd = std::env::temp_dir().join(format!("herdr-menu-link-{}", std::process::id()));
@@ -3892,7 +3901,7 @@ mod tests {
         std::fs::write(&path, "").unwrap();
         let uri = path.to_string_lossy().replace('\\', "/").replace(' ', "%20");
         let uri = format!("file:///{}#L2", uri.trim_start_matches('/'));
-        let text = format!("\x1b]8;;{uri}\x1b\\download\x1b]8;;\x1b\\ plain\r\n./report 1.txt:12:3\r\nhttps://example.org\r\n./missing.txt");
+        let text = format!("\x1b]8;;{uri}\x1b\\download\x1b]8;;\x1b\\ plain\r\n./report 1.txt:12:3\r\nhttp://example.org/a?q=1&b=2#top\r\n./missing.txt\r\nftp://example.org");
         let at = |col: f32, row: f32| point(px(9.0 * col + 1.0), px(18.0 * row + 1.0));
         for address in ["t1", "remote/t1"] {
             let view = cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), address.into(), (80, 5), cx));
@@ -3903,8 +3912,9 @@ mod tests {
                 assert_eq!(view.menu_link(at(4., 0.), cx), expected);
                 assert_eq!(view.menu_link(at(11., 0.), cx), None);
                 assert_eq!(view.menu_link(at(5., 1.), cx), expected);
-                assert_eq!(view.menu_link(at(6., 2.), cx), None);
+                assert_eq!(view.menu_link(at(6., 2.), cx), Some(super::MenuLink::Url("http://example.org/a?q=1&b=2#top".into())));
                 assert_eq!(view.menu_link(at(4., 3.), cx), None);
+                assert_eq!(view.menu_link(at(4., 4.), cx), None);
             });
         }
         std::fs::remove_dir_all(cwd).unwrap();
@@ -3928,7 +3938,7 @@ mod tests {
                 view.grid.borrow_mut().vt.write(concat!(
                     "  • \x1b[4m\x1b[38;2;30;102;245mАрхив сборки без пароля\x1b[0m plain\r\n",
                     "  • \x1b[4mОтчет 📦\x1b[0m\r\n",
-                    "  • \x1b]8;;https://example.org\x1b\\\x1b[4mSite\x1b[0m\x1b]8;;\x1b\\"
+                    "  • \x1b]8;;https://example.org/?q=1#top\x1b\\\x1b[4mSite\x1b[0m\x1b]8;;\x1b\\"
                 ).as_bytes());
             });
             cx.subscribe(&view, |root: &mut Root, _, event, _| {
@@ -3950,7 +3960,8 @@ mod tests {
         }
         let label = Some(MenuLink::Underlined("Архив сборки без пароля".into()));
         assert_eq!(root.read_with(cx, |root, _| root.1.clone()), [
-            label.clone(), label.clone(), label, None, Some(MenuLink::Underlined("Отчет 📦".into())), None,
+            label.clone(), label.clone(), label, None, Some(MenuLink::Underlined("Отчет 📦".into())),
+            Some(MenuLink::Url("https://example.org/?q=1#top".into())),
         ]);
     }
 

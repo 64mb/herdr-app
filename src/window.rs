@@ -1865,6 +1865,7 @@ impl AppWindow {
                 TerminalEvent::ContextMenu(at, link) => {
                     let mut target = json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr });
                     match link {
+                        Some(MenuLink::Url(url)) => target["url"] = json!(url),
                         Some(MenuLink::File(path)) => {
                             if let Some(path) = path.to_str() { target["file"] = json!(path); }
                         }

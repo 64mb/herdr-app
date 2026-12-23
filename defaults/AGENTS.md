@@ -352,11 +352,13 @@ Create `mods/my-menu/main.js` and `mod.json` (e.g.
 `{"place":"none","overlay":{"width":280,"height":100}}`), then set the layout root's
 `"terminal_menu": "my-menu"`. It opens as a pointer popup, default 220×260 px;
 its `mod.json` overlay width/height override those defaults. It gets
-`props()` = `{tab: "pane", target: {pane, terminal, file?, underlined_text?}, overlay}`.
+`props()` = `{tab: "pane", target: {pane, terminal, url?, file?, underlined_text?}, overlay}`.
+For HTTP and HTTPS links, `target.url` contains the destination, including
+query and fragment, even for OSC 8 labels and remote or WSL terminals.
 For a local file or folder under the pointer, `target.file` is its absolute path.
 This includes OSC 8 file links. When only an underline remains, the menu can
 use `target.underlined_text` to look up its label in the originating program.
-Remote and WSL terminals omit both fields. Always use
+Remote and WSL terminals omit `file` and `underlined_text`. Always use
 `target.terminal` or `target.pane` in actions, not the focused terminal:
 right-clicking a different terminal must act on the one clicked. A terminal
 shown outside a tab (a layout terminal block, a window) has no pane:
