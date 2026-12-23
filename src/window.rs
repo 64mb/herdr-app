@@ -18,7 +18,7 @@ use crate::model::{self, Tab, Model};
 use crate::mods::{self, Found, Instance, Request};
 use crate::settings;
 use crate::layout_sync;
-use crate::terminal::{TerminalEvent, TerminalView, scroll_target};
+use crate::terminal::{MenuLink, TerminalEvent, TerminalView, scroll_target};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use herdr_shell::action::ShellAction;
@@ -1862,10 +1862,14 @@ impl AppWindow {
                 }
                 TerminalEvent::SelectionChanged => this.publish_selection(&addr, window, cx),
                 TerminalEvent::Ended => this.terminal_ended(&block, window, cx),
-                TerminalEvent::ContextMenu(at, file) => {
+                TerminalEvent::ContextMenu(at, link) => {
                     let mut target = json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr });
-                    if let Some(path) = file.as_ref().and_then(|path| path.to_str()) {
-                        target["file"] = json!(path);
+                    match link {
+                        Some(MenuLink::File(path)) => {
+                            if let Some(path) = path.to_str() { target["file"] = json!(path); }
+                        }
+                        Some(MenuLink::Underlined(label)) => target["underlined_text"] = json!(label),
+                        None => {}
                     }
                     this.open_menu("pane", target, Some(*at), window, cx)
                 }

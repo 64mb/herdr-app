@@ -134,6 +134,17 @@ pub enum Underline {
     Dashed,
 }
 
+fn underline_style(style: GhosttySgrUnderline) -> Option<Underline> {
+    match style {
+        GHOSTTY_SGR_UNDERLINE_NONE => None,
+        GHOSTTY_SGR_UNDERLINE_DOUBLE => Some(Underline::Double),
+        GHOSTTY_SGR_UNDERLINE_CURLY => Some(Underline::Curly),
+        GHOSTTY_SGR_UNDERLINE_DOTTED => Some(Underline::Dotted),
+        GHOSTTY_SGR_UNDERLINE_DASHED => Some(Underline::Dashed),
+        _ => Some(Underline::Single),
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CursorShape {
     Block,
@@ -1314,6 +1325,7 @@ impl Vt {
                         let mut style = GhosttyStyle { size: std::mem::size_of::<GhosttyStyle>(), ..Default::default() };
                         if ghostty_grid_ref_style(&r, &mut style) == GHOSTTY_SUCCESS && !style.invisible {
                             cell.text = text;
+                            cell.underline = underline_style(style.underline as GhosttySgrUnderline);
                         }
                     }
                 }
@@ -2000,14 +2012,7 @@ impl Vt {
                 fg = readable(fg, selection_bg.or(bg).unwrap_or(self.theme.bg), self.theme.minimum_contrast);
             }
 
-            let underline = match style.underline as GhosttySgrUnderline {
-                GHOSTTY_SGR_UNDERLINE_NONE => None,
-                GHOSTTY_SGR_UNDERLINE_DOUBLE => Some(Underline::Double),
-                GHOSTTY_SGR_UNDERLINE_CURLY => Some(Underline::Curly),
-                GHOSTTY_SGR_UNDERLINE_DOTTED => Some(Underline::Dotted),
-                GHOSTTY_SGR_UNDERLINE_DASHED => Some(Underline::Dashed),
-                _ => Some(Underline::Single),
-            };
+            let underline = underline_style(style.underline as GhosttySgrUnderline);
             // Reverse video swaps the text's colors, not the underline's own.
             // Lazy, so cells without an underline skip the decode.
             let underline_color = underline.and_then(|_| match style.underline_color.tag {

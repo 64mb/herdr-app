@@ -71,7 +71,7 @@ export function playSound(sound: string): null;
  * Panes: pane.split {direction: "right" | "down", pane?}, pane.close {pane?}, pane.zoom {pane?}, pane.rename {pane?, name},
  *   pane.resize {direction, pane?, px?},
  *   pane.focus {pane | terminal}, pane.go {direction}, pane.swap {pane?, direction | target}.
- *   pane menus get [target] with { pane, terminal, file? }
+ *   pane menus get [target] with { pane, terminal, file?, underlined_text? }
  * Terminals: terminal.open {argv?, folder?, place?: "tab" | "right" | "down"}, terminal.kill {terminal},
  *   terminal.keep {terminal, place?} (a running one without a pane, e.g. a sub-agent, gets one),
  *   terminal.park {terminal} (its pane goes, it keeps running; the menu's "Send back"),
@@ -532,8 +532,9 @@ export interface LinkClick {
 export type HandleLink = (click: LinkClick) => "handled" | "pass" | Promise<"handled" | "pass">;
 
 /** The props this copy of the mod was given in the layout (or overlay).
- *  a layout's [terminal_menu] mod gets {tab: "pane", target: {pane: string, terminal: string, file?: string}, overlay: string}
+ *  a layout's [terminal_menu] mod gets {tab: "pane", target: {pane: string, terminal: string, file?: string, underlined_text?: string}, overlay: string}
  *  [target.file] is the absolute path under the pointer for an existing local file or folder
+ *  [target.underlined_text] is the local underlined label when no link was resolved
  *  Target names the clicked pane/terminal, not necessarily the focused one; pass it to actions.
  *  Close the popup with closeOverlay(props().overlay). */
 /** Size is not a prop: root div/h_flex/v_flex.on_size_change reports logical px.

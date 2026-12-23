@@ -100,6 +100,12 @@ impl LinkCache {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum MenuLink {
+    File(PathBuf),
+    Underlined(String),
+}
+
 pub enum TerminalEvent {
     Peek(String),
     Link(links::Click),
@@ -110,7 +116,7 @@ pub enum TerminalEvent {
     /// The program ended.
     Ended,
     /// Right-click where the program doesn't take the mouse: the pane menu.
-    ContextMenu(Point<Pixels>, Option<PathBuf>),
+    ContextMenu(Point<Pixels>, Option<MenuLink>),
     /// Something the person asked for failed: an error toast.
     Notice { title: String, body: String },
 }
@@ -1418,16 +1424,32 @@ impl TerminalView {
         if self.link_cache.request(None) { self.link_generation.fetch_add(1, Ordering::Relaxed); }
     }
 
-    fn menu_file(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) -> Option<PathBuf> {
+    fn menu_link(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) -> Option<MenuLink> {
         // a remote path can also exist locally but refer to an unrelated file
         if self.address.contains('/') || crate::wsl::active().is_some() {
             return None;
         }
-        let (LinkTarget::External(click), _) = self.link_at(pos, cx)? else { return None };
-        match click.native {
-            Some(links::Target::File(path)) if path.is_absolute() => Some(path),
-            _ => None,
+        if let Some((link, _)) = self.link_at(pos, cx) {
+            return match link {
+                LinkTarget::External(links::Click { native: Some(links::Target::File(path)), .. }) if path.is_absolute() => Some(MenuLink::File(path)),
+                _ => None,
+            };
         }
+        // a replayed terminal can retain the underline but lose the OSC 8 destination
+        let g = self.grid.borrow();
+        let (col, row) = Self::link_cell(&g, pos);
+        let cells = g.vt.viewport_row(row)?;
+        let col = usize::from(col);
+        let underlined = |i: usize| {
+            let i = if i > 0 && cells[i - 1].wide { i - 1 } else { i };
+            cells[i].underline.is_some()
+        };
+        if col >= cells.len() || !underlined(col) { return None; }
+        let start = (0..col).rfind(|&i| !underlined(i)).map_or(0, |i| i + 1);
+        let end = (col + 1..cells.len()).find(|&i| !underlined(i)).unwrap_or(cells.len());
+        let label: String = cells[start..end].iter().map(|cell| cell.text.as_str()).collect();
+        let label = label.trim();
+        (!label.is_empty()).then(|| MenuLink::Underlined(label.to_owned()))
     }
 
     fn click_link(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) -> bool {
@@ -1485,12 +1507,8 @@ impl TerminalView {
         }
     }
 
-    /// The link at a window position, and where it shows. A `None` from
-    /// `resolve` means the candidate has not been checked yet; a resolved
-    /// candidate without a native opener may still have a mod handler.
-    fn link_at_with(&self, pos: Point<Pixels>, mut resolve: impl FnMut(&str) -> Option<links::Resolved>) -> Option<(LinkTarget, vt::Spans)> {
-        let g = self.grid.borrow();
-        let (x, y) = local(&g, pos);
+    fn link_cell(g: &Grid, pos: Point<Pixels>) -> (u16, u16) {
+        let (x, y) = local(g, pos);
         let (mut col, row) = ((x / f32::from(g.cell.width)) as u16, (y / f32::from(g.cell.height)) as u16);
         // The link is in logical columns, the pointer in visual ones.
         if crate::settings::get().terminal_rtl
@@ -1500,6 +1518,13 @@ impl TerminalView {
         {
             col = logical as u16;
         }
+        (col, row)
+    }
+
+    // a missing [resolve] result means this candidate has not been checked yet
+    fn link_at_with(&self, pos: Point<Pixels>, mut resolve: impl FnMut(&str) -> Option<links::Resolved>) -> Option<(LinkTarget, vt::Spans)> {
+        let g = self.grid.borrow();
+        let (col, row) = Self::link_cell(&g, pos);
         let active = self.link_handlers.borrow();
         let mut target = None;
         use vt::LinkScan;
@@ -3436,8 +3461,8 @@ impl Render for TerminalView {
                 if this.right_click_to_program && this.takes_mouse(ev.modifiers) {
                     this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers);
                 } else {
-                    let file = this.menu_file(ev.position, cx);
-                    cx.emit(TerminalEvent::ContextMenu(ev.position, file));
+                    let link = this.menu_link(ev.position, cx);
+                    cx.emit(TerminalEvent::ContextMenu(ev.position, link));
                 }
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, _, _cx| {
@@ -3874,15 +3899,59 @@ mod tests {
             view.update(cx, |view, cx| {
                 view.cwd = Some(cwd.clone());
                 view.grid.borrow_mut().vt.write(text.as_bytes());
-                let expected = (address == "t1").then(|| path.clone());
-                assert_eq!(view.menu_file(at(4., 0.), cx), expected);
-                assert_eq!(view.menu_file(at(11., 0.), cx), None);
-                assert_eq!(view.menu_file(at(5., 1.), cx), expected);
-                assert_eq!(view.menu_file(at(6., 2.), cx), None);
-                assert_eq!(view.menu_file(at(4., 3.), cx), None);
+                let expected = (address == "t1").then(|| super::MenuLink::File(path.clone()));
+                assert_eq!(view.menu_link(at(4., 0.), cx), expected);
+                assert_eq!(view.menu_link(at(11., 0.), cx), None);
+                assert_eq!(view.menu_link(at(5., 1.), cx), expected);
+                assert_eq!(view.menu_link(at(6., 2.), cx), None);
+                assert_eq!(view.menu_link(at(4., 3.), cx), None);
             });
         }
         std::fs::remove_dir_all(cwd).unwrap();
+    }
+
+    #[gpui::test]
+    fn terminal_menu_reports_the_clicked_underlined_label_after_replay(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+        use super::{MenuLink, TerminalEvent, TerminalView};
+
+        struct Root(Entity<TerminalView>, Vec<Option<MenuLink>>);
+        impl Render for Root {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(self.0.clone())
+            }
+        }
+        cx.update(gpui_base::init);
+        let (root, cx) = cx.add_window_view(|_, cx| {
+            let view = cx.new(|cx| TerminalView::attach(crate::hc::offline(), "t1".into(), (80, 5), cx));
+            view.update(cx, |view, _| {
+                view.grid.borrow_mut().vt.write(concat!(
+                    "  • \x1b[4m\x1b[38;2;30;102;245mАрхив сборки без пароля\x1b[0m plain\r\n",
+                    "  • \x1b[4mОтчет 📦\x1b[0m\r\n",
+                    "  • \x1b]8;;https://example.org\x1b\\\x1b[4mSite\x1b[0m\x1b]8;;\x1b\\"
+                ).as_bytes());
+            });
+            cx.subscribe(&view, |root: &mut Root, _, event, _| {
+                if let TerminalEvent::ContextMenu(_, link) = event {
+                    root.1.push(link.clone());
+                }
+            }).detach();
+            Root(view, Vec::new())
+        });
+        cx.run_until_parked();
+        for (col, row) in [(4., 0.), (9., 0.), (22., 0.), (29., 0.), (11., 1.), (5., 2.)] {
+            let at = root.read_with(cx, |root, cx| {
+                let g = root.0.read(cx).grid.borrow();
+                point(g.origin.x + g.cell.width * (col + 0.5), g.origin.y + g.cell.height * (row + 0.5))
+            });
+            cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+            cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+            cx.run_until_parked();
+        }
+        let label = Some(MenuLink::Underlined("Архив сборки без пароля".into()));
+        assert_eq!(root.read_with(cx, |root, _| root.1.clone()), [
+            label.clone(), label.clone(), label, None, Some(MenuLink::Underlined("Отчет 📦".into())), None,
+        ]);
     }
 
     #[gpui::test]
