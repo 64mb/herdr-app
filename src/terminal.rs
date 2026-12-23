@@ -110,7 +110,7 @@ pub enum TerminalEvent {
     /// The program ended.
     Ended,
     /// Right-click where the program doesn't take the mouse: the pane menu.
-    ContextMenu(Point<Pixels>),
+    ContextMenu(Point<Pixels>, Option<PathBuf>),
     /// Something the person asked for failed: an error toast.
     Notice { title: String, body: String },
 }
@@ -1416,6 +1416,18 @@ impl TerminalView {
 
     fn clear_link_query(&mut self) {
         if self.link_cache.request(None) { self.link_generation.fetch_add(1, Ordering::Relaxed); }
+    }
+
+    fn menu_file(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) -> Option<PathBuf> {
+        // a remote path can also exist locally but refer to an unrelated file
+        if self.address.contains('/') || crate::wsl::active().is_some() {
+            return None;
+        }
+        let (LinkTarget::External(click), _) = self.link_at(pos, cx)? else { return None };
+        match click.native {
+            Some(links::Target::File(path)) if path.is_absolute() => Some(path),
+            _ => None,
+        }
     }
 
     fn click_link(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) -> bool {
@@ -3424,7 +3436,8 @@ impl Render for TerminalView {
                 if this.right_click_to_program && this.takes_mouse(ev.modifiers) {
                     this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers);
                 } else {
-                    cx.emit(TerminalEvent::ContextMenu(ev.position));
+                    let file = this.menu_file(ev.position, cx);
+                    cx.emit(TerminalEvent::ContextMenu(ev.position, file));
                 }
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, _, _cx| {
@@ -3841,6 +3854,34 @@ mod tests {
             assert_eq!(file.handlers[0].1["raw"], "./abc/defg/x.png");
             assert_eq!(file.native, Some(links::Target::File(joined)));
         });
+        std::fs::remove_dir_all(cwd).unwrap();
+    }
+
+    #[gpui::test]
+    fn terminal_menu_resolves_only_local_files_under_the_pointer(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+
+        let cwd = std::env::temp_dir().join(format!("herdr-menu-link-{}", std::process::id()));
+        std::fs::create_dir_all(&cwd).unwrap();
+        let path = cwd.join("report 1.txt");
+        std::fs::write(&path, "").unwrap();
+        let uri = path.to_string_lossy().replace('\\', "/").replace(' ', "%20");
+        let uri = format!("file:///{}#L2", uri.trim_start_matches('/'));
+        let text = format!("\x1b]8;;{uri}\x1b\\download\x1b]8;;\x1b\\ plain\r\n./report 1.txt:12:3\r\nhttps://example.org\r\n./missing.txt");
+        let at = |col: f32, row: f32| point(px(9.0 * col + 1.0), px(18.0 * row + 1.0));
+        for address in ["t1", "remote/t1"] {
+            let view = cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), address.into(), (80, 5), cx));
+            view.update(cx, |view, cx| {
+                view.cwd = Some(cwd.clone());
+                view.grid.borrow_mut().vt.write(text.as_bytes());
+                let expected = (address == "t1").then(|| path.clone());
+                assert_eq!(view.menu_file(at(4., 0.), cx), expected);
+                assert_eq!(view.menu_file(at(11., 0.), cx), None);
+                assert_eq!(view.menu_file(at(5., 1.), cx), expected);
+                assert_eq!(view.menu_file(at(6., 2.), cx), None);
+                assert_eq!(view.menu_file(at(4., 3.), cx), None);
+            });
+        }
         std::fs::remove_dir_all(cwd).unwrap();
     }
 

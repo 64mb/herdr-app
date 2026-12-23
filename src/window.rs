@@ -1862,8 +1862,12 @@ impl AppWindow {
                 }
                 TerminalEvent::SelectionChanged => this.publish_selection(&addr, window, cx),
                 TerminalEvent::Ended => this.terminal_ended(&block, window, cx),
-                TerminalEvent::ContextMenu(at) => {
-                    this.open_menu("pane", json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr }), Some(*at), window, cx)
+                TerminalEvent::ContextMenu(at, file) => {
+                    let mut target = json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr });
+                    if let Some(path) = file.as_ref().and_then(|path| path.to_str()) {
+                        target["file"] = json!(path);
+                    }
+                    this.open_menu("pane", target, Some(*at), window, cx)
                 }
                 TerminalEvent::Notice { title, body } => this.error_notice(title, body, window, cx),
             });
@@ -10656,7 +10660,7 @@ export default class Probe extends View { render() { return div().child("probe")
     #[test]
     fn terminal_menu_preserves_clicked_target_and_uses_mod_dimensions() {
         use serde_json::json;
-        let target = json!({ "pane": "p2", "terminal": "t8" });
+        let target = json!({ "pane": "p2", "terminal": "t8", "file": "/tmp/report 1.txt" });
         let stock = super::terminal_menu_spec("menu", &json!({}), "pane", target.clone());
         assert_eq!(stock["width"], 220.0);
         assert_eq!(stock["height"], 260.0);
