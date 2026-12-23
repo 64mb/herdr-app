@@ -224,6 +224,8 @@ pub struct TerminalView {
     link_click_resolver: Option<Task<()>>,
     /// Right-clicks go to the program when it takes the mouse (Shift: the menu).
     pub right_click_to_program: bool,
+    pub mirror_codex_selection: bool,
+    codex_press: Option<Point<Pixels>>,
     /// Files on their way to this terminal's machine for over a second: what
     /// the pane says meanwhile, by send.
     sending: Vec<(u64, &'static str)>,
@@ -428,6 +430,8 @@ impl TerminalView {
             link_resolver: None,
             link_click_resolver: None,
             right_click_to_program: false,
+            mirror_codex_selection: false,
+            codex_press: None,
             sending: Vec::new(),
             grid: Rc::new(RefCell::new(Grid {
                 padding: None,
@@ -1275,6 +1279,7 @@ impl TerminalView {
         if steps.x == 0 && n == 0 {
             return;
         }
+        self.codex_press = None;
         let up = steps.y > 0;
         if g.vt.mouse_tracking() {
             let ((x, y), size) = mouse_at(&g, ev.position);
@@ -3435,6 +3440,7 @@ impl Render for TerminalView {
                 this.focus.focus(window, cx);
                 this.grid.borrow().request_fit();
                 cx.notify();
+                this.codex_press = None;
                 if link_mods(&ev.modifiers) && this.click_link(ev.position, cx) { return; }
                 let mut g = this.grid.borrow_mut();
                 if let (Some(track), Some(thumb)) = (g.track, g.thumb)
@@ -3458,6 +3464,9 @@ impl Render for TerminalView {
                 if this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
                     // The program took the click: Herdr's old selection ends, so a copy can't repeat it.
                     this.clear_selection(cx);
+                    if this.mirror_codex_selection {
+                        this.codex_press = Some(ev.position);
+                    }
                 } else {
                     this.start_selection(ev.position, ev.modifiers.shift && ev.click_count <= 1, cx);
                 }
@@ -3547,6 +3556,13 @@ impl Render for TerminalView {
                                         cx.notify();
                                         return;
                                     }
+                                    if this.codex_press.is_some() {
+                                        let g = this.grid.borrow();
+                                        let y = ev.position.y - g.origin.y;
+                                        if ev.pressed_button != Some(MouseButton::Left) || y < px(0.) || y >= g.cell.height * f32::from(g.vt.rows) {
+                                            this.codex_press = None;
+                                        }
+                                    }
                                     if !this.selecting && ev.pressed_button.is_some() && !this.grid.borrow().buttons_down.is_empty() {
                                         this.mouse(GHOSTTY_MOUSE_ACTION_MOTION, ev.pressed_button, ev.position, ev.modifiers);
                                     }
@@ -3574,6 +3590,18 @@ impl Render for TerminalView {
                                     }
                                     if (!this.selecting || ev.button != MouseButton::Left) && this.grid.borrow().buttons_down.contains(&ev.button) {
                                         this.mouse(GHOSTTY_MOUSE_ACTION_RELEASE, Some(ev.button), ev.position, ev.modifiers);
+                                    }
+                                    // codex paints its own highlight, so mirror the gesture after forwarding the release
+                                    if ev.button == MouseButton::Left
+                                        && let Some(start) = this.codex_press.take()
+                                        && this.mirror_codex_selection
+                                        && this.grid.borrow().vt.mouse_tracking()
+                                    {
+                                        this.select(Select::Press, start, cx);
+                                        if start != ev.position {
+                                            this.select(Select::Drag, ev.position, cx);
+                                        }
+                                        this.select(Select::Release, ev.position, cx);
                                     }
                                     if this.selecting && ev.button == MouseButton::Left {
                                         this.selection_scroll = None;
@@ -3923,6 +3951,15 @@ mod tests {
 
     #[gpui::test]
     fn terminal_menu_captures_mouse_selection_before_focus_changes(cx: &mut gpui::TestAppContext) {
+        check_menu_selection(cx, false);
+    }
+
+    #[gpui::test]
+    fn terminal_menu_mirrors_codex_mouse_selection(cx: &mut gpui::TestAppContext) {
+        check_menu_selection(cx, true);
+    }
+
+    fn check_menu_selection(cx: &mut gpui::TestAppContext, codex: bool) {
         use gpui::*;
         use super::{TerminalEvent, TerminalView};
 
@@ -3936,6 +3973,11 @@ mod tests {
         let (root, cx) = cx.add_window_view(|_, cx| {
             let view = cx.new(|cx| TerminalView::attach(crate::hc::offline(), "t1".into(), (80, 5), cx));
             view.update(cx, |view, _| {
+                view.mirror_codex_selection = codex;
+                if codex {
+                    view.grid.borrow_mut().vt.write(b"\x1b[?1002h\x1b[?1006h");
+                    assert!(view.grid.borrow().vt.mouse_tracking());
+                }
                 view.grid.borrow_mut().vt.write(b"alpha beta gamma");
             });
             cx.subscribe(&view, |root: &mut Root, _, event, _| {

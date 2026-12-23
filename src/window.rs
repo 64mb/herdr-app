@@ -2609,6 +2609,7 @@ impl AppWindow {
             v.cwd = cwd;
             v.link_handlers = self.link_handlers.clone();
             v.right_click_to_program = to_program;
+            v.mirror_codex_selection = !to_program && record.and_then(|r| r.pointer("/foreground/name")).and_then(Value::as_str) == Some("codex");
         });
     }
 
