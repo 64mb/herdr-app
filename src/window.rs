@@ -1862,8 +1862,11 @@ impl AppWindow {
                 }
                 TerminalEvent::SelectionChanged => this.publish_selection(&addr, window, cx),
                 TerminalEvent::Ended => this.terminal_ended(&block, window, cx),
-                TerminalEvent::ContextMenu(at, link) => {
+                TerminalEvent::ContextMenu(at, link, selected) => {
                     let mut target = json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr });
+                    if let Some(text) = selected {
+                        target["selected_text"] = json!(text);
+                    }
                     match link {
                         Some(MenuLink::Url(url)) => target["url"] = json!(url),
                         Some(MenuLink::File(path)) => {

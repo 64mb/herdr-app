@@ -352,7 +352,8 @@ Create `mods/my-menu/main.js` and `mod.json` (e.g.
 `{"place":"none","overlay":{"width":280,"height":100}}`), then set the layout root's
 `"terminal_menu": "my-menu"`. It opens as a pointer popup, default 220×260 px;
 its `mod.json` overlay width/height override those defaults. It gets
-`props()` = `{tab: "pane", target: {pane, terminal, url?, file?, underlined_text?}, overlay}`.
+`props()` = `{tab: "pane", target: {pane, terminal, url?, file?, selected_text?, underlined_text?}, overlay}`.
+When text is selected, `target.selected_text` holds the selection at right-click.
 For HTTP and HTTPS links, `target.url` contains the destination, including
 query and fragment, even for OSC 8 labels and remote or WSL terminals.
 For a local file or folder under the pointer, `target.file` is its absolute path.

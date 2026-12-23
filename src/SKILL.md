@@ -236,7 +236,7 @@ those files or the generated guide. The app rewrites them on start.
   root `link_handlers` array selects the mods and their order. On right-click,
   the layout's `terminal_menu` receives `target.url` for HTTP and HTTPS links,
   including OSC 8 destinations and links in remote or WSL terminals.
-  It receives `target.file` for an existing local
+  It receives `target.selected_text` for text selected at right-click and `target.file` for an existing local
   file or folder under the pointer, including OSC 8 file links. Underlined
   local text without a resolved link is available as `target.underlined_text`.
   An optional `palette` list in `mod.json` adds named actions to the command palette.

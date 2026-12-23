@@ -117,7 +117,7 @@ pub enum TerminalEvent {
     /// The program ended.
     Ended,
     /// Right-click where the program doesn't take the mouse: the pane menu.
-    ContextMenu(Point<Pixels>, Option<MenuLink>),
+    ContextMenu(Point<Pixels>, Option<MenuLink>, Option<String>),
     /// Something the person asked for failed: an error toast.
     Notice { title: String, body: String },
 }
@@ -3471,7 +3471,8 @@ impl Render for TerminalView {
                     this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers);
                 } else {
                     let link = this.menu_link(ev.position, cx);
-                    cx.emit(TerminalEvent::ContextMenu(ev.position, link));
+                    let selected = this.grid.borrow().vt.selection_text();
+                    cx.emit(TerminalEvent::ContextMenu(ev.position, link, selected));
                 }
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, _, _cx| {
@@ -3921,6 +3922,44 @@ mod tests {
     }
 
     #[gpui::test]
+    fn terminal_menu_captures_mouse_selection_before_focus_changes(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+        use super::{TerminalEvent, TerminalView};
+
+        struct Root(Entity<TerminalView>, Option<String>);
+        impl Render for Root {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(self.0.clone())
+            }
+        }
+        cx.update(gpui_base::init);
+        let (root, cx) = cx.add_window_view(|_, cx| {
+            let view = cx.new(|cx| TerminalView::attach(crate::hc::offline(), "t1".into(), (80, 5), cx));
+            view.update(cx, |view, _| {
+                view.grid.borrow_mut().vt.write(b"alpha beta gamma");
+            });
+            cx.subscribe(&view, |root: &mut Root, _, event, _| {
+                if let TerminalEvent::ContextMenu(_, _, selected) = event {
+                    root.1 = selected.clone();
+                }
+            }).detach();
+            Root(view, None)
+        });
+        cx.run_until_parked();
+        let (start, end) = root.read_with(cx, |root, cx| {
+            let g = root.0.read(cx).grid.borrow();
+            let at = |x: f32| point(g.origin.x + g.cell.width * x, g.origin.y + g.cell.height * 0.5);
+            (at(6.1), at(9.9))
+        });
+        cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_down(end, MouseButton::Right, Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(root.read_with(cx, |root, _| root.1.clone()).as_deref(), Some("beta"));
+    }
+
+    #[gpui::test]
     fn terminal_menu_reports_the_clicked_underlined_label_after_replay(cx: &mut gpui::TestAppContext) {
         use gpui::*;
         use super::{MenuLink, TerminalEvent, TerminalView};
@@ -3942,7 +3981,7 @@ mod tests {
                 ).as_bytes());
             });
             cx.subscribe(&view, |root: &mut Root, _, event, _| {
-                if let TerminalEvent::ContextMenu(_, link) = event {
+                if let TerminalEvent::ContextMenu(_, link, _) = event {
                     root.1.push(link.clone());
                 }
             }).detach();
