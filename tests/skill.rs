@@ -10,3 +10,16 @@ fn skill_prints_the_window_manual() {
     assert!(skill.starts_with("# herdr-app:"));
     assert!(skill.contains("hc --skill"));
 }
+
+#[test]
+fn skill_prints_the_browser_manual() {
+    let output = Command::new(env!("CARGO_BIN_EXE_herdr-app"))
+        .args(["--skill", "herdr-app-browser"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        include_str!("../src/browser/SKILL.md")
+    );
+}

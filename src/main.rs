@@ -60,6 +60,7 @@ Usage:
   herdr-app shot [file.png]        save the current window frame (default: herdr-shot.png)
   herdr-app check <mod folder>     load a mod once and report what's wrong
   herdr-app --skill                Agent Skill: driving the window, and where hc fits
+  herdr-app --skill herdr-app-browser  Agent Skill: using the built-in browser
   herdr-app --version
 
 The terminals run in herdr-core (`hc`), which keeps them alive when the
@@ -147,6 +148,9 @@ fn main() {
         None if control::raise_running() => return,
         None => {}
         Some("-h" | "--help" | "help") => return print!("{HELP}"),
+        Some("--skill") if args.get(2).is_some_and(|name| name == "herdr-app-browser") => {
+            return print!("{}", include_str!("browser/SKILL.md"));
+        }
         Some("--skill") => return print!("{}", include_str!("SKILL.md")),
         Some("-V" | "--version" | "version") => return println!("herdr-app {}", env!("CARGO_PKG_VERSION")),
         Some(other) => {
